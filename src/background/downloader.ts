@@ -1,9 +1,7 @@
-import { buildDownloadRequest } from "../lib/download-request";
-import type { QueueItem } from "../lib/types";
+import type { DownloadRequest } from "../lib/download-request";
 
-/** Start one Chrome download. The token is used only to build the request headers. */
-export async function startChromeDownload(item: QueueItem, token: string): Promise<number> {
-  const req = buildDownloadRequest(item, token);
+/** Start one Chrome download. In API mode the token is only inside the request headers. */
+export async function startChromeDownload(req: DownloadRequest): Promise<number> {
   try {
     return await chrome.downloads.download(req);
   } catch (e) {

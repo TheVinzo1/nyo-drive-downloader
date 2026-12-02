@@ -1,6 +1,8 @@
 export interface ParsedFolderLink {
   id: string;
   resourceKey?: string;
+  /** Which signed-in Google account the link was opened with ("1" from /u/1/, or authuser=). */
+  authUser?: string;
 }
 
 const ID = /^[A-Za-z0-9_-]{10,}$/;
@@ -23,7 +25,8 @@ export function parseFolderLink(input: string): ParsedFolderLink | null {
   if (url.hostname !== "drive.google.com") return null;
 
   const resourceKey = url.searchParams.get("resourcekey") ?? undefined;
-  const withKey = (id: string): ParsedFolderLink => (resourceKey ? { id, resourceKey } : { id });
+  const authUser = url.pathname.match(/^\/drive\/u\/(\d+)\//)?.[1] ?? url.searchParams.get("authuser") ?? undefined;
+  const withKey = (id: string): ParsedFolderLink => ({ id, ...(resourceKey ? { resourceKey } : {}), ...(authUser ? { authUser } : {}) });
 
   const m = url.pathname.match(/\/folders\/([A-Za-z0-9_-]+)/);
   if (m?.[1]) return withKey(m[1]);

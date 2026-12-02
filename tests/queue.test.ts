@@ -20,7 +20,7 @@ function item(id: string, size = 1000, extra: Partial<QueueItem> = {}): QueueIte
   };
 }
 
-function setup(opts: { probe?: QueueDeps["probeFailure"] } = {}) {
+function setup(opts: { probe?: QueueDeps["probeFailure"]; check?: QueueDeps["checkComplete"] } = {}) {
   let now = 1_000_000;
   let nextId = 1;
   const started: { downloadId: number; itemId: string; token: string }[] = [];
@@ -50,6 +50,7 @@ function setup(opts: { probe?: QueueDeps["probeFailure"] } = {}) {
     getToken,
     now: () => now,
     probeFailure: opts.probe,
+    checkComplete: opts.check,
     onItemDone: (i) => void done.push(i.id),
   };
   const q = new DownloadQueue(deps);
@@ -351,7 +352,139 @@ describe("big batches", () => {
   });
 });
 
+describe("cookie mode: unknown sizes", () => {
+  const unknown = (id: string) => item(id, 0, { sizeUnknown: true });
+
+  it("learns a file's size from Chrome once the download starts", async () => {
+    const t = setup();
+    t.q.enqueue([unknown("a"), unknown("b")], { ...meta, parallel: 1 });
+    await t.q.start();
+    expect(t.q.snapshot().unknownSizes).toBe(2);
+    t.q.syncProgress([{ id: t.idOf("a"), bytesReceived: 100, totalBytes: 400 }]);
+    const a = t.q.getState().items[0]!;
+    expect(a.size).toBe(400);
+    expect(a.sizeUnknown).toBeUndefined();
+    expect(t.q.snapshot().unknownSizes).toBe(1);
+  });
+
+  it("measures progress by files when some sizes are unknown", async () => {
+    const t = setup();
+    t.q.enqueue([unknown("a"), unknown("b"), unknown("c"), unknown("d")], { ...meta, parallel: 2 });
+    await t.q.start();
+    await t.complete("a");
+    t.q.syncProgress([{ id: t.idOf("b"), bytesReceived: 50, totalBytes: 100 }]);
+    const s = t.q.snapshot();
+    // a done (1) + b half done (0.5) out of 4 files
+    expect(s.percent).toBeCloseTo(37.5, 5);
+    expect(s.bytesDone).toBeGreaterThan(0);
+  });
+
+  it("measures progress by bytes when every size is known", async () => {
+    const t = setup();
+    t.q.enqueue([item("a", 300), item("b", 100)], { ...meta, parallel: 2 });
+    await t.q.start();
+    await t.complete("b");
+    expect(t.q.snapshot().percent).toBeCloseTo(25, 5);
+  });
+
+  it("records the final size reported by the completion check", async () => {
+    const t = setup({ check: async () => ({ bytes: 777 }) });
+    t.q.enqueue([unknown("a")], meta);
+    await t.q.start();
+    await t.complete("a");
+    expect(t.q.getState().items[0]).toMatchObject({ status: "done", size: 777, bytesReceived: 777 });
+    expect(t.q.snapshot().percent).toBe(100);
+  });
+});
+
+describe("cookie mode: Drive sent a web page instead of the file", () => {
+  it("pauses the queue with sign-in advice and removes the bad file", async () => {
+    const t = setup({ check: async () => ({ error: "NYO_SIGN_IN" }) });
+    t.q.enqueue([item("a"), item("b")], { ...meta, parallel: 1 });
+    await t.q.start();
+    await t.complete("a");
+    expect(t.q.snapshot().runState).toBe("paused");
+    expect(t.q.snapshot().pauseReason).toMatch(/sign in/i);
+    expect(t.q.snapshot().pauseReason).toMatch(/API mode/i);
+    expect(status(t.q, "a")).toBe("pending");
+    expect(t.downloads.discard).toHaveBeenCalledWith(t.idOf("a"));
+    expect(t.done).toEqual([]);
+  });
+
+  it("retries after a virus-scan page and counts it as an attempt", async () => {
+    const t = setup({
+      check: async (it) => {
+        it.downloadUrl = "https://drive.usercontent.google.com/download?id=a&confirm=t&uuid=u";
+        return { error: "NYO_VIRUS_SCAN" };
+      },
+    });
+    t.q.enqueue([item("a")], meta);
+    await t.q.start();
+    await t.complete("a");
+    expect(status(t.q, "a")).toBe("pending");
+    expect(t.q.getState().items[0]).toMatchObject({ attempts: 1, downloadUrl: expect.stringContaining("uuid=u") });
+  });
+
+  it("marks quota pages as quota and other web pages as failed", async () => {
+    const codes = ["NYO_QUOTA", "NYO_WEB_PAGE:Something new"];
+    const t = setup({ check: async () => ({ error: codes.shift()! }) });
+    t.q.enqueue([item("a"), item("b")], { ...meta, parallel: 2 });
+    await t.q.start();
+    await t.complete("a");
+    await t.complete("b");
+    expect(status(t.q, "a")).toBe("quota");
+    expect(status(t.q, "b")).toBe("failed");
+    expect(t.q.getState().items[1]!.error).toMatch(/web page.*Something new/);
+  });
+
+  it("handles a completion reported twice only once", async () => {
+    let calls = 0;
+    const t = setup({
+      check: async () => {
+        calls++;
+        await new Promise((r) => setTimeout(r, 5));
+        return null;
+      },
+    });
+    t.q.enqueue([item("a"), item("b")], { ...meta, parallel: 1 });
+    await t.q.start();
+    await Promise.all([t.complete("a"), t.complete("a")]);
+    expect(calls).toBe(1);
+    expect(t.q.snapshot().counts.done).toBe(1);
+    expect(t.started.map((s) => s.itemId)).toEqual(["a", "b"]);
+  });
+
+  it("pauses on a sign-in probe result and fails on no access", async () => {
+    const reasons = ["signIn", "noAccess"];
+    const t = setup({ probe: async () => reasons.shift() ?? null });
+    t.q.enqueue([item("a"), item("b")], { ...meta, parallel: 2 });
+    await t.q.start();
+    await t.fail("b", "SERVER_FORBIDDEN");
+    expect(t.q.snapshot().runState).toBe("paused");
+    await t.fail("a", "SERVER_FORBIDDEN");
+    expect(status(t.q, "a")).toBe("failed");
+    expect(t.q.getState().items[0]!.error).toMatch(/no access/i);
+  });
+});
+
 describe("persistence and reconcile", () => {
+  it("reconcile finds cookie-mode downloads by their usercontent and docs links", async () => {
+    const t = setup();
+    t.q.enqueue([item("fileA"), item("docB", 0, { mode: "export" })], { ...meta, parallel: 2 });
+    await t.q.start();
+    const fresh = setup();
+    fresh.deps.storage.save(JSON.parse(JSON.stringify(t.q.getState())));
+    const q2 = new DownloadQueue(fresh.deps);
+    await q2.load();
+    q2.getState().items.forEach((i) => delete i.downloadId);
+    await q2.reconcile([
+      { id: 501, state: "complete", bytesReceived: 1000, url: "https://drive.usercontent.google.com/download?id=fileA&export=download&confirm=t" },
+      { id: 502, state: "in_progress", bytesReceived: 10, url: "https://docs.google.com/document/d/docB/export?format=pdf" },
+    ]);
+    expect(q2.getState().items.map((i) => i.status)).toEqual(["done", "active"]);
+    expect(fresh.started).toHaveLength(0);
+  });
+
   it("persists state so a restarted service worker can continue", async () => {
     const t = setup();
     t.q.enqueue(["a", "b", "c"].map((id) => item(id)), { ...meta, parallel: 1 });

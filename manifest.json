@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NyoDriveDown",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Download a whole Google Drive folder file by file. No zips, folder structure kept.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAscT0umHiMxF4EKQuhoXShXsgqvBclzEPsczaRfSQwAszJ6wqxMkkdXUbNlynkbpsWH/C1RxkamlxYP/ucKGEN7Hf+vZxgBeWTVxSs1fZsb5cYfzRTiPgf5V9x6PJyzvVfsDfV6L/8WIw3U7UsVCx14H2YyI4TIoj0KBIydMCy9vTDK98L+BAtKgodqEa361/nJiiVxYKH5EtslosRVUZrm4CBoWeWaB07zqf3RAYBdYDwsibhi4g6aG6Jf5R0nA+7eFQXaTDhZe19Ol/3Czw5yX29Qc48fcCjkXzwgiSkqpjayc6gEAhkIDLnaU2E4PQQLwp4nWmXwm7KoM5x/lxSQIDAQAB",
   "icons": {
@@ -36,5 +36,11 @@
     "scopes": ["https://www.googleapis.com/auth/drive.readonly"]
   },
   "permissions": ["identity", "downloads", "storage", "unlimitedStorage", "sidePanel", "contextMenus", "alarms"],
-  "host_permissions": ["https://www.googleapis.com/*", "https://drive.google.com/*"]
+  "host_permissions": [
+    "https://drive.google.com/*",
+    "https://drive.usercontent.google.com/*",
+    "https://docs.google.com/*",
+    "https://*.googleusercontent.com/*",
+    "https://www.googleapis.com/*"
+  ]
 }

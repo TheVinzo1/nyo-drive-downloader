@@ -1,6 +1,8 @@
 import { markAlreadyDownloaded, type ChromeDownloadRecord } from "../lib/already-downloaded";
+import { cookieDownloadUrl, probeCookieDownload, type DownloadCheck } from "../lib/cookie-download";
+import { isSignInUrl } from "../lib/cookie-drive";
 import { parseDriveError } from "../lib/drive-client";
-import { buildDownloadRequest } from "../lib/download-request";
+import { buildCookieDownloadRequest, buildDownloadRequest } from "../lib/download-request";
 import { DownloadQueue, type ChromeDownloadInfo, type DownloadsPort, type QueueStorage } from "../lib/queue";
 import type { QueueItem, QueueState, ScanResult, Settings } from "../lib/types";
 import { getToken } from "./auth";
@@ -20,23 +22,66 @@ const storage: QueueStorage = {
   },
 };
 
+const cookieMode = () => queue.getState().source === "cookie";
+const session = { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init) };
+
 const downloads: DownloadsPort = {
-  start: (item, token) => startChromeDownload(item, token),
+  start: (item, token) =>
+    startChromeDownload(cookieMode() ? buildCookieDownloadRequest(item, { authUser: queue.getState().authUser }) : buildDownloadRequest(item, token)),
   pause: (id) => chrome.downloads.pause(id),
   resume: (id) => chrome.downloads.resume(id),
   cancel: (id) => chrome.downloads.cancel(id),
   async discard(id) {
     await chrome.downloads.cancel(id).catch(() => {});
+    await chrome.downloads.removeFile(id).catch(() => {});
     await chrome.downloads.erase({ id }).catch(() => {});
   },
 };
 
-/** Ask Drive why a download was refused. Reads only the error body; the token stays in the header. */
+/** Map what a cookie-mode probe found to the queue's error codes. */
+function pageCode(check: DownloadCheck): string | null {
+  switch (check.kind) {
+    case "ok":
+      return null;
+    case "virus-scan":
+      return "NYO_VIRUS_SCAN";
+    case "sign-in":
+      return "NYO_SIGN_IN";
+    case "quota":
+      return "NYO_QUOTA";
+    case "no-access":
+      return "NYO_NO_ACCESS";
+    case "not-found":
+      return "NYO_NOT_FOUND";
+    case "rate-limit":
+      return "NYO_RATE_LIMIT";
+    case "server":
+      return "NYO_SERVER";
+    case "web-page":
+      return `NYO_WEB_PAGE:${check.title}`;
+  }
+}
+
+const PROBE_REASON: Partial<Record<DownloadCheck["kind"], string>> = {
+  quota: "downloadQuotaExceeded",
+  "sign-in": "signIn",
+  "no-access": "noAccess",
+  "not-found": "notFound",
+  "rate-limit": "rateLimitExceeded",
+  server: "backendError",
+};
+
+/** Ask Drive why a download was refused. API mode reads only the error body; the token stays in the header. */
 async function probeFailure(item: QueueItem): Promise<string | null> {
+  if (cookieMode()) {
+    const check = await probeCookieDownload(session, cookieDownloadUrl(item, queue.getState().authUser));
+    console.info(`[NyoDriveDown] cookie download refused, Drive says: ${check.kind}`);
+    return PROBE_REASON[check.kind] ?? null;
+  }
   const token = await getToken(false, false);
   const req = buildDownloadRequest(item, token);
   const headers: Record<string, string> = { Range: "bytes=0-0" };
-  for (const h of req.headers) headers[h.name] = h.value;
+  for (const h of req.headers ?? []) headers[h.name] = h.value;
   const res = await fetch(req.url, { headers });
   if (res.ok) {
     void res.body?.cancel();
@@ -45,14 +90,35 @@ async function probeFailure(item: QueueItem): Promise<string | null> {
   return parseDriveError(res.status, await res.text().catch(() => "")).reason || null;
 }
 
+/**
+ * Cookie mode: Google sometimes answers with a web page (sign-in, quota, virus-scan warning) that
+ * Chrome saves under the file's name. Catch that before the file counts as done.
+ */
+async function checkComplete(item: QueueItem, downloadId: number): Promise<{ error?: string; bytes?: number } | null> {
+  if (!cookieMode()) return null;
+  const [d] = await chrome.downloads.search({ id: downloadId });
+  if (!d) return null;
+  const bytes = d.fileSize >= 0 ? d.fileSize : d.bytesReceived;
+  const gotHtml = /text\/html/i.test(d.mime ?? "") && !/html/i.test(item.mimeType);
+  if (!gotHtml && !isSignInUrl(d.finalUrl ?? "")) return { bytes };
+
+  const url = cookieDownloadUrl(item, queue.getState().authUser);
+  const check = await probeCookieDownload(session, url, { expectHtml: false }).catch(() => ({ kind: "web-page", title: "unreadable page" }) as DownloadCheck);
+  if (check.kind === "virus-scan") item.downloadUrl = check.url;
+  const code = pageCode(check) ?? "NYO_WEB_PAGE:Drive sent a web page";
+  console.warn(`[NyoDriveDown] download #${downloadId} was a web page, not the file (${check.kind}); removing it`);
+  return { error: code };
+}
+
 let doneBuffer: { rootId: string; id: string; size: number }[] = [];
 
 const queue = new DownloadQueue({
   storage,
   downloads,
-  getToken,
+  getToken: (force, interactive) => (cookieMode() ? Promise.resolve("") : getToken(force, interactive)),
   now: () => Date.now(),
   probeFailure,
+  checkComplete,
   onItemDone: (item) => {
     doneBuffer.push({ rootId: queue.getState().rootId, id: item.id, size: item.size });
   },
@@ -92,7 +158,7 @@ async function readProgress(): Promise<void> {
   for (const item of active) {
     const [d] = await chrome.downloads.search({ id: item.downloadId! });
     if (!d) continue;
-    queue.syncProgress([{ id: d.id, bytesReceived: d.bytesReceived }]);
+    queue.syncProgress([{ id: d.id, bytesReceived: d.bytesReceived, totalBytes: d.totalBytes }]);
     if (d.state === "complete" || d.state === "interrupted") {
       await queue.onChanged({ id: d.id, state: d.state, error: d.error });
     }
@@ -157,20 +223,24 @@ export async function startFromScan(scan: ScanResult, fileIds: string[], setting
   const chosen = new Set(fileIds);
   const items: QueueItem[] = scan.files
     .filter((f) => chosen.has(f.id))
-    .map((f) => ({
-      id: f.id,
-      name: f.name,
-      path: f.path,
-      size: f.size,
-      mimeType: f.mimeType,
-      kind: f.kind,
-      mode: f.mode,
-      exportMime: f.exportMime,
-      resourceKey: f.resourceKey,
-      status: "pending",
-      attempts: 0,
-      bytesReceived: 0,
-    }));
+    .map((f) => {
+      const it: QueueItem = {
+        id: f.id,
+        name: f.name,
+        path: f.path,
+        size: f.size,
+        mimeType: f.mimeType,
+        kind: f.kind,
+        mode: f.mode,
+        exportMime: f.exportMime,
+        resourceKey: f.resourceKey,
+        status: "pending",
+        attempts: 0,
+        bytesReceived: 0,
+      };
+      if (f.sizeUnknown) it.sizeUnknown = true;
+      return it;
+    });
   if (items.length === 0) throw new Error("No files selected.");
 
   let skipped = 0;
@@ -186,7 +256,13 @@ export async function startFromScan(scan: ScanResult, fileIds: string[], setting
     }));
     skipped = markAlreadyDownloaded(items, { doneIds, downloads: records });
   }
-  q.enqueue(items, { rootId: scan.root.id, rootName: scan.root.name, parallel: settings.parallel });
+  q.enqueue(items, {
+    rootId: scan.root.id,
+    rootName: scan.root.name,
+    parallel: settings.parallel,
+    source: scan.root.source ?? "api",
+    authUser: scan.root.authUser,
+  });
   await q.start();
   await syncAlarm();
   scheduleWake();

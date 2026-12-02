@@ -3,6 +3,7 @@ import { parseFolderLink } from "../lib/folder-link";
 import { scanFolder } from "../lib/scanner";
 import type { ScanStateInfo } from "../lib/messages";
 import type { ScanResult, Settings } from "../lib/types";
+import { CookieDriveReader } from "../lib/cookie-drive";
 import { createInteractiveClient } from "./drive-api";
 
 const SCAN_KEY = "scan:result";
@@ -53,8 +54,13 @@ export async function scanLink(link: string): Promise<ScanResult> {
   const settings = await loadSettings();
   await setState({ status: "scanning", progress: { folders: 0, files: 0, bytes: 0 } });
   let lastWrite = 0;
+  const reader =
+    settings.mode === "api"
+      ? createInteractiveClient()
+      : new CookieDriveReader({ fetch: (input, init) => fetch(input, init), authUser: parsed.authUser });
+  console.info(`[NyoDriveDown] scanning in ${settings.mode} mode${parsed.authUser ? ` (account ${parsed.authUser})` : ""}`);
   try {
-    const result = await scanFolder(createInteractiveClient(), parsed, settings, {
+    const result = await scanFolder(reader, parsed, settings, {
       signal: abort.signal,
       onProgress: (progress) => {
         state = { status: "scanning", progress };
@@ -64,6 +70,8 @@ export async function scanLink(link: string): Promise<ScanResult> {
         }
       },
     });
+    result.root.source = settings.mode;
+    if (parsed.authUser) result.root.authUser = parsed.authUser;
     await chrome.storage.local.set({ [SCAN_KEY]: result });
     await setState({ status: "done", rootName: result.root.name, scannedAt: result.scannedAt, progress: state.progress });
     console.info(
@@ -73,8 +81,8 @@ export async function scanLink(link: string): Promise<ScanResult> {
     return result;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    await setState({ status: "error", error: msg });
-    console.warn(`[NyoDriveDown] scan failed: ${msg}`);
+    await setState({ status: "error", error: msg, mode: settings.mode });
+    console.warn(`[NyoDriveDown] ${settings.mode} mode scan failed (${e instanceof Error ? e.name : "error"}): ${msg}`);
     throw e;
   }
 }

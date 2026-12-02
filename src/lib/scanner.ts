@@ -204,7 +204,7 @@ export async function scanFolder(
       console.info(`[NyoDriveDown] duplicate name renamed: ${wanted} -> ${path}`);
     }
     const mimeType = r.file.mimeType;
-    files.push({
+    const sf: ScanFile = {
       id: r.file.id,
       name: path.split("/").pop() as string,
       path,
@@ -216,7 +216,9 @@ export async function scanFolder(
       resourceKey: r.file.resourceKey,
       mode: r.mode,
       exportMime: r.exportMime,
-    });
+    };
+    if (r.mode === "media" && r.file.size === undefined) sf.sizeUnknown = true;
+    files.push(sf);
   }
 
   const problem = (p: { dirs: string[]; name: string; reason: string }): ScanProblem => ({
