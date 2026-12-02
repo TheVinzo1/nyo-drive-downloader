@@ -6,17 +6,18 @@ import { startChromeDownload } from "./downloader";
 import type { QueueItem, ScanFile } from "../lib/types";
 import type { Request } from "../lib/messages";
 
+void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 void restoreScanState();
 void ensureReady();
 
 chrome.runtime.onMessage.addListener((req: Request, sender, sendResponse) => {
   if (req.type === "open-folder") {
     const tabId = sender.tab?.id;
-    void (async () => {
-      await setPendingLink(req.link);
-      if (tabId !== undefined) await chrome.sidePanel.open({ tabId });
-      sendResponse({ ok: true });
-    })().catch((e) => sendResponse({ ok: false, error: String(e) }));
+    // sidePanel.open needs the user gesture, so it must be called before any await.
+    const opened = tabId !== undefined ? chrome.sidePanel.open({ tabId }) : Promise.resolve();
+    void Promise.all([opened, setPendingLink(req.link)])
+      .then(() => sendResponse({ ok: true }))
+      .catch((e) => sendResponse({ ok: false, error: String(e) }));
     return true;
   }
   void handleMessage(req).then(sendResponse);

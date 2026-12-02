@@ -67,3 +67,26 @@ How to test (service worker console, after `await nyo.scan("<folder link>")`):
 7. Failed files: `await nyo.queue("retry-failed")` puts them back.
 8. Close the browser while a batch runs, open it again, wait up to 30 seconds: the queue carries on
    (open the service worker console and run `await nyo.queue("status")`).
+
+## Stage 4 - Side panel
+
+What exists: the real interface. Click the NyoDriveDown toolbar icon and the side panel opens on the right.
+
+How to test:
+
+1. Click the toolbar icon. The panel opens (title "NyoDriveDown").
+2. Paste a link that is not a folder (for example `hello`) and press Scan: a plain error appears.
+3. Paste a Drive folder link, press Scan. You see the folder name, total size, file and folder counts, a
+   coloured bar per type (videos, images, documents, other) and notes (blocked by owner, not downloadable,
+   renamed because of duplicate names).
+4. Use the filters (All / Videos only / Images only / Min size) and the checkboxes in the tree (a folder
+   checkbox selects everything inside). The footer shows how many files and how much space they need.
+5. Press Start, read the confirmation, press Start download. Progress shows percent, bytes, speed, ETA,
+   Done / Active / Waiting / Failed counters, the files running now and the failed ones with a reason.
+6. Pause, Resume, Cancel, Retry failed, Export report (CSV) all work. Close and reopen the panel while a
+   batch runs: progress is still there.
+7. Settings (top right) shows parallel downloads, keep structure, Google Docs handling, skip downloaded,
+   top folder name.
+
+Automated check: `npm run build:e2e && node scripts/smoke/stage4-panel.mjs` drives the panel in a real
+Chromium against a fake Drive server and saves screenshots to `/tmp/nyo-shots`.

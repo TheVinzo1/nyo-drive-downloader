@@ -1,0 +1,627 @@
+import { formatBytes, formatEta, formatSpeed, percent } from "../lib/format";
+import { parseFolderLink } from "../lib/folder-link";
+import { send, type Request, type Response, type ScanStateInfo, type StateResponse } from "../lib/messages";
+import { buildTree, filterFileIds, folderState, selectionStats, summarize, type FilterMode, type TreeNode } from "../lib/tree";
+import type { FileKind, QueueSnapshot, ScanResult, Settings } from "../lib/types";
+import { DEFAULT_SETTINGS } from "../lib/settings";
+import { h } from "./dom";
+
+const app = document.getElementById("app") as HTMLElement;
+
+const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" class="mark" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#14171c"/><path d="M32 78v18a6 6 0 0 0 6 6h52a6 6 0 0 0 6-6V78" fill="none" stroke="#e9ecef" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M64 24v50" fill="none" stroke="#c5f246" stroke-width="11" stroke-linecap="round"/><path d="M43 55l21 22 21-22" fill="none" stroke="#c5f246" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const CHEVRON = `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+const KIND_LABEL: Record<FileKind, string> = { video: "Videos", image: "Images", audio: "Audio", doc: "Documents", other: "Other" };
+const KINDS: FileKind[] = ["video", "image", "audio", "doc", "other"];
+const CHILD_PAGE = 300;
+const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+
+interface Model {
+  view: "main" | "settings";
+  link: string;
+  linkError: string;
+  scan: ScanStateInfo;
+  result: ScanResult | null;
+  loadedScanAt: number | undefined;
+  tree: TreeNode | null;
+  selected: Set<string>;
+  filterMode: FilterMode;
+  minMb: number;
+  expanded: Set<string>;
+  limits: Map<string, number>;
+  queue: QueueSnapshot | null;
+  settings: Settings;
+  confirmStart: boolean;
+  confirmCancel: boolean;
+  notice: string;
+}
+
+const m: Model = {
+  view: "main",
+  link: "",
+  linkError: "",
+  scan: { status: "idle" },
+  result: null,
+  loadedScanAt: undefined,
+  tree: null,
+  selected: new Set(),
+  filterMode: "all",
+  minMb: 0,
+  expanded: new Set([""]),
+  limits: new Map(),
+  queue: null,
+  settings: { ...DEFAULT_SETTINGS },
+  confirmStart: false,
+  confirmCancel: false,
+  notice: "",
+};
+
+async function call<T extends Response = Response>(req: Request): Promise<T> {
+  try {
+    return await send<T>(req);
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) } as T;
+  }
+}
+
+// ---------------------------------------------------------------- shell
+
+const header = h("header", { class: "top" });
+const scroll = h("main", { class: "scroll" });
+const footer = h("footer", { class: "bar hidden" });
+app.append(header, scroll, footer);
+
+const linkInput = h("input", {
+  class: "input",
+  type: "text",
+  id: "folder-link",
+  placeholder: "Paste a Google Drive folder link",
+  autocomplete: "off",
+  spellcheck: "false",
+  "aria-label": "Google Drive folder link",
+}) as HTMLInputElement;
+linkInput.addEventListener("input", () => {
+  m.link = linkInput.value;
+  m.linkError = "";
+});
+linkInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") void startScan();
+});
+
+function renderHeader(): void {
+  header.replaceChildren(
+    new DOMParser().parseFromString(MARK, "image/svg+xml").documentElement,
+    h("h1", null, "NyoDriveDown"),
+    h(
+      "button",
+      {
+        class: "link-btn",
+        onclick: () => {
+          m.view = m.view === "main" ? "settings" : "main";
+          render();
+        },
+      },
+      m.view === "main" ? "Settings" : "Back",
+    ),
+  );
+}
+
+// ---------------------------------------------------------------- actions
+
+async function startScan(): Promise<void> {
+  const parsed = parseFolderLink(m.link);
+  if (!parsed) {
+    m.linkError = "That does not look like a Google Drive folder link. Open the folder in Drive and copy the address from the top of the browser.";
+    render();
+    return;
+  }
+  m.linkError = "";
+  m.result = null;
+  m.tree = null;
+  m.loadedScanAt = undefined;
+  m.confirmStart = false;
+  const r = await call({ type: "scan", link: m.link });
+  if (!r.ok) m.linkError = r.error;
+  m.scan = { status: "scanning", progress: { folders: 0, files: 0, bytes: 0 } };
+  render();
+}
+
+async function loadResult(): Promise<void> {
+  const r = await call({ type: "get-scan-result" });
+  if (!r.ok || !("result" in r) || !r.result) return;
+  m.result = r.result;
+  m.loadedScanAt = r.result.scannedAt;
+  m.tree = buildTree(r.result.files);
+  m.expanded = new Set([""]);
+  m.limits = new Map();
+  m.filterMode = "all";
+  m.minMb = 0;
+  m.selected = filterFileIds(r.result.files, { mode: "all", minBytes: 0 });
+  render();
+}
+
+function applyFilter(): void {
+  if (!m.result) return;
+  m.selected = filterFileIds(m.result.files, { mode: m.filterMode, minBytes: Math.max(0, m.minMb) * 1024 * 1024 });
+  m.confirmStart = false;
+  render();
+}
+
+async function doStart(): Promise<void> {
+  const r = await call({ type: "start", fileIds: [...m.selected] });
+  m.confirmStart = false;
+  if (!r.ok) m.notice = r.error;
+  else {
+    const info = r as { queued?: number; skipped?: number };
+    m.notice = info.skipped ? `${info.skipped} files were already downloaded and will be skipped.` : "";
+  }
+  await refresh();
+}
+
+async function control(type: "pause" | "resume" | "cancel" | "retry-failed" | "clear-queue"): Promise<void> {
+  m.confirmCancel = false;
+  const r = await call({ type });
+  m.notice = r.ok ? "" : r.error;
+  if (type === "clear-queue" && r.ok) {
+    m.queue = null;
+  }
+  await refresh();
+}
+
+async function exportReport(): Promise<void> {
+  const r = await call({ type: "get-report" });
+  if (!r.ok || !("csv" in r) || r.csv === undefined) {
+    m.notice = r.ok ? "Could not build the report." : r.error;
+    render();
+    return;
+  }
+  const name = (m.queue?.rootName || "folder").replace(/[^\w.-]+/g, "_");
+  const url = URL.createObjectURL(new Blob(["\ufeff", r.csv], { type: "text/csv" }));
+  const a = h("a", { href: url, download: `NyoDriveDown-report-${name}.csv` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+async function saveSettings(patch: Partial<Settings>): Promise<void> {
+  m.settings = { ...m.settings, ...patch };
+  const r = await call({ type: "save-settings", settings: m.settings });
+  if (!r.ok) m.notice = r.error;
+}
+
+// ---------------------------------------------------------------- views
+
+function renderMain(): void {
+  const nodes: Node[] = [];
+  if (m.queue) {
+    nodes.push(...progressView(m.queue));
+  } else {
+    nodes.push(...scanView());
+  }
+  if (m.notice) nodes.push(h("p", { class: "banner" }, m.notice));
+  scroll.replaceChildren(...nodes);
+}
+
+function scanView(): Node[] {
+  const out: Node[] = [];
+  const scanning = m.scan.status === "scanning";
+  if (!m.result && !scanning) {
+    out.push(
+      h(
+        "section",
+        { class: "intro" },
+        h("h2", null, "Download a Drive folder file by file"),
+        h("p", null, "No zip files. Every file is saved as it is, with your folder structure, however big the folder is."),
+      ),
+    );
+  }
+  linkInput.value = m.link;
+  out.push(
+    h(
+      "section",
+      null,
+      h(
+        "div",
+        { class: "field" },
+        linkInput,
+        h("button", { class: "btn primary", disabled: scanning, onclick: () => void startScan() }, scanning ? "Scanning" : "Scan"),
+      ),
+      m.linkError ? h("p", { class: "error", role: "alert" }, m.linkError) : null,
+      !m.linkError && m.scan.status === "error" && m.scan.error ? h("p", { class: "error", role: "alert" }, m.scan.error) : null,
+    ),
+  );
+
+  if (scanning) {
+    const p = m.scan.progress;
+    out.push(
+      h(
+        "section",
+        { class: "summary" },
+        h("div", { class: "big num" }, plural(p?.files ?? 0, "file")),
+        h("div", { class: "sub num" }, `${plural(p?.folders ?? 0, "folder")} · ${formatBytes(p?.bytes ?? 0)} found so far`),
+        h("p", { class: "hint", style: "margin-top:8px" }, "Reading folders from Drive. Large folders take a minute or two."),
+        h("div", { style: "margin-top:10px" }, h("button", { class: "btn small", onclick: () => void call({ type: "cancel-scan" }) }, "Stop scan")),
+      ),
+    );
+    return out;
+  }
+
+  if (m.result && m.tree) out.push(...resultView(m.result, m.tree));
+  return out;
+}
+
+function resultView(result: ScanResult, tree: TreeNode): Node[] {
+  const s = summarize(result.files);
+  const out: Node[] = [];
+
+  const segs = KINDS.filter((k) => s.byKind[k].bytes > 0).map((k) =>
+    h("span", { class: `k-${k}`, style: `flex:${Math.max(s.byKind[k].bytes, s.total.bytes * 0.01)}`, title: KIND_LABEL[k] }),
+  );
+  out.push(
+    h(
+      "section",
+      { class: "summary" },
+      h("div", { class: "sub", style: "margin-bottom:2px" }, result.root.name),
+      h("div", { class: "big num" }, formatBytes(s.total.bytes)),
+      h("div", { class: "sub num" }, `${plural(s.total.count, "file")} in ${plural(result.folderCount, "folder")}`),
+      h("div", { class: "stack", role: "img", "aria-label": "Size by file type" }, ...segs),
+      h(
+        "div",
+        { class: "legend" },
+        ...KINDS.filter((k) => s.byKind[k].count > 0).map((k) =>
+          h("div", null, h("i", { class: `k-${k}` }), h("span", null, `${KIND_LABEL[k]} `, h("b", { class: "num" }, s.byKind[k].count.toLocaleString()), ` · ${formatBytes(s.byKind[k].bytes)}`)),
+        ),
+      ),
+    ),
+  );
+
+  const notes: Node[] = [];
+  const noteList = (label: string, rows: { path: string; reason: string }[]) =>
+    rows.length === 0
+      ? null
+      : h("details", null, h("summary", null, label), h("ul", null, ...rows.slice(0, 200).map((r) => h("li", null, `${r.path} - ${r.reason}`)), rows.length > 200 ? h("li", null, `and ${rows.length - 200} more`) : null));
+  const a = noteList(`${result.blocked.length} blocked by owner (download is disabled)`, result.blocked);
+  const b = noteList(`${result.skipped.length} not downloadable`, result.skipped);
+  const c = noteList(`${result.duplicates.length} renamed because of duplicate names`, result.duplicates);
+  for (const n of [a, b, c]) if (n) notes.push(n);
+  if (notes.length) out.push(h("section", { class: "notes" }, ...notes));
+
+  const seg = (mode: FilterMode, label: string) =>
+    h(
+      "button",
+      {
+        "aria-pressed": String(m.filterMode === mode),
+        onclick: () => {
+          m.filterMode = mode;
+          applyFilter();
+        },
+      },
+      label,
+    );
+  const minInput = h("input", { class: "input num", type: "number", min: "0", step: "1", value: String(m.minMb || ""), placeholder: "0", "aria-label": "Minimum file size in megabytes" }) as HTMLInputElement;
+  minInput.addEventListener("change", () => {
+    m.minMb = Number(minInput.value) || 0;
+    applyFilter();
+  });
+  out.push(
+    h(
+      "section",
+      { class: "filters" },
+      h("div", { class: "seg", role: "group", "aria-label": "Quick filters" }, seg("all", "All"), seg("video", "Videos only"), seg("image", "Images only")),
+      h("label", { class: "minsize" }, "Min size", minInput, "MB"),
+    ),
+  );
+
+  out.push(h("section", { class: "tree", role: "tree", "aria-label": "Files and folders" }, ...treeRows(tree)));
+  return out;
+}
+
+function treeRows(root: TreeNode): Node[] {
+  const rows: Node[] = [];
+  const walk = (node: TreeNode, depth: number): void => {
+    const limit = m.limits.get(node.key) ?? CHILD_PAGE;
+    node.children.slice(0, limit).forEach((child) => {
+      rows.push(treeRow(child, depth));
+      if (child.isDir && m.expanded.has(child.key)) walk(child, depth + 1);
+    });
+    if (node.children.length > limit) {
+      rows.push(
+        h(
+          "div",
+          { class: "more", style: `padding-left:${8 + depth * 14}px` },
+          h("button", { class: "btn small", onclick: () => { m.limits.set(node.key, limit + CHILD_PAGE); render(); } }, `Show ${Math.min(CHILD_PAGE, node.children.length - limit)} more of ${(node.children.length - limit).toLocaleString()}`),
+        ),
+      );
+    }
+  };
+  walk(root, 0);
+  return rows;
+}
+
+function treeRow(node: TreeNode, depth: number): HTMLElement {
+  const state = node.isDir ? folderState(node, m.selected) : m.selected.has(node.file!.id) ? "all" : "none";
+  const box = h("input", {
+    type: "checkbox",
+    checked: state === "all",
+    indeterminate: state === "some",
+    "aria-label": `Select ${node.name}`,
+    onchange: () => {
+      const ids = node.fileIds;
+      const on = state !== "all";
+      for (const id of ids) on ? m.selected.add(id) : m.selected.delete(id);
+      m.confirmStart = false;
+      render();
+    },
+  });
+  const expanded = m.expanded.has(node.key);
+  return h(
+    "div",
+    { class: `row ${node.isDir ? "dir" : "file"}`, style: `padding-left:${8 + depth * 14}px`, role: "treeitem", "aria-expanded": node.isDir ? String(expanded) : null },
+    node.isDir
+      ? h(
+          "button",
+          {
+            class: "chev",
+            "aria-expanded": String(expanded),
+            "aria-label": `${expanded ? "Collapse" : "Expand"} ${node.name}`,
+            onclick: () => {
+              expanded ? m.expanded.delete(node.key) : m.expanded.add(node.key);
+              render();
+            },
+          },
+          new DOMParser().parseFromString(CHEVRON, "image/svg+xml").documentElement,
+        )
+      : h("span", { class: "spacer" }),
+    box,
+    h("span", { class: "name", title: node.name }, node.name),
+    h("span", { class: "size num" }, node.isDir ? `${node.count.toLocaleString()} · ${formatBytes(node.size)}` : node.file!.mode === "export" ? "export" : formatBytes(node.size)),
+  );
+}
+
+function progressView(q: QueueSnapshot): Node[] {
+  const out: Node[] = [];
+  const pct = percent(q.bytesDone, q.bytesTotal);
+  const finished = q.runState === "idle";
+  const bad = q.counts.failed + q.counts.quota;
+
+  if (q.pauseReason) out.push(h("p", { class: "banner bad", role: "alert" }, q.pauseReason));
+  if (q.counts.quota > 0) {
+    out.push(h("p", { class: "banner" }, `${plural(q.counts.quota, "file")} hit Google's download quota for now. Wait a while (often up to 24 hours), then press Retry failed.`));
+  }
+
+  out.push(
+    h(
+      "section",
+      { class: "progress" },
+      h("div", { class: "sub muted" }, finished ? `Finished: ${q.rootName}` : q.runState === "paused" ? `Paused: ${q.rootName}` : `Downloading: ${q.rootName}`),
+      h("div", { class: "pct num" }, `${pct.toFixed(pct >= 100 || pct === 0 ? 0 : 1)}`, h("small", null, "%")),
+      h("div", { class: `meter ${q.runState === "paused" ? "paused" : ""}`, role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(pct)), "aria-label": "Overall progress" }, h("i", { style: `width:${pct}%` })),
+      h(
+        "div",
+        { class: "facts num" },
+        h("span", null, h("b", null, formatBytes(q.bytesDone)), ` of ${formatBytes(q.bytesTotal)}`),
+        !finished ? h("span", null, h("b", null, formatSpeed(q.speedBps))) : null,
+        !finished ? h("span", null, "ETA ", h("b", null, formatEta(q.etaSeconds))) : null,
+      ),
+    ),
+  );
+
+  const count = (n: number, label: string, cls = "") => h("div", { class: cls }, h("span", { class: "n num" }, n.toLocaleString()), h("span", { class: "l" }, label));
+  out.push(
+    h(
+      "section",
+      { class: "counts" },
+      count(q.counts.done, "Done"),
+      count(q.counts.active, "Active"),
+      count(q.counts.pending, "Waiting"),
+      count(bad, "Failed", bad > 0 ? "bad" : ""),
+      q.counts.skipped > 0 ? count(q.counts.skipped, "Skipped") : null,
+      q.counts.cancelled > 0 ? count(q.counts.cancelled, "Cancelled") : null,
+    ),
+  );
+
+  if (q.active.length > 0) {
+    out.push(
+      h(
+        "section",
+        null,
+        h("h3", null, `Downloading now (${q.active.length})`),
+        h(
+          "div",
+          { class: "files" },
+          ...q.active.map((f) => {
+            const p = percent(f.bytesReceived, f.size);
+            return h(
+              "div",
+              { class: "dl" },
+              h("div", { class: "p", title: f.path }, f.path),
+              h("div", { class: "mini" }, h("i", { style: `width:${f.size ? p : 0}%` })),
+              h("div", { class: "meta num" }, h("span", null, f.size ? `${formatBytes(f.bytesReceived)} of ${formatBytes(f.size)}` : formatBytes(f.bytesReceived)), h("span", null, f.attempts > 0 ? `retry ${f.attempts}` : f.size ? `${Math.round(p)}%` : "")),
+              f.error ? h("div", { class: "why" }, f.error) : null,
+            );
+          }),
+        ),
+      ),
+    );
+  }
+
+  if (q.failed.length > 0) {
+    out.push(
+      h(
+        "section",
+        null,
+        h("h3", null, `Failed (${bad})`, h("button", { class: "btn small", onclick: () => void control("retry-failed") }, "Retry failed")),
+        h("div", { class: "files" }, ...q.failed.slice(0, 100).map((f) => h("div", { class: "dl" }, h("div", { class: "p", title: f.path }, f.path), h("div", { class: "why" }, f.error ?? "Failed")))),
+        q.failed.length > 100 ? h("p", { class: "hint" }, "Showing the first 100. The exported report lists all of them.") : null,
+      ),
+    );
+  }
+  return out;
+}
+
+function renderSettings(): void {
+  const s = m.settings;
+  const row = (title: string, desc: string, control: Node) =>
+    h("div", { class: "setting" }, h("div", null, h("div", { class: "t" }, title), h("div", { class: "d" }, desc)), control);
+
+  const toggle = (value: boolean, label: string, onChange: (v: boolean) => void) =>
+    h("label", { class: "switch" }, h("input", { type: "checkbox", role: "switch", checked: value, "aria-label": label, onchange: (e: Event) => onChange((e.target as HTMLInputElement).checked) }), h("span"));
+
+  const parallel = h("input", { class: "input narrow num", type: "number", min: "1", max: "8", value: String(s.parallel), "aria-label": "Parallel downloads" }) as HTMLInputElement;
+  parallel.addEventListener("change", () => {
+    const v = Math.min(8, Math.max(1, Math.round(Number(parallel.value) || 3)));
+    parallel.value = String(v);
+    void saveSettings({ parallel: v });
+  });
+  const docs = h(
+    "select",
+    { "aria-label": "Google Docs handling", onchange: (e: Event) => void saveSettings({ docsMode: (e.target as HTMLSelectElement).value as Settings["docsMode"] }) },
+    h("option", { value: "skip", selected: s.docsMode === "skip" }, "Skip them"),
+    h("option", { value: "office", selected: s.docsMode === "office" }, "Export as .docx / .xlsx / .pptx"),
+    h("option", { value: "pdf", selected: s.docsMode === "pdf" }, "Export as PDF"),
+  );
+  const top = h("input", { class: "input", type: "text", value: s.topFolderName, placeholder: "Same as the Drive folder", maxlength: "100", "aria-label": "Top download folder name" }) as HTMLInputElement;
+  top.addEventListener("change", () => void saveSettings({ topFolderName: top.value.trim() }));
+
+  scroll.replaceChildren(
+    h(
+      "section",
+      { class: "settings" },
+      row("Parallel downloads", "How many files download at the same time (1 to 8).", parallel),
+      row("Keep folder structure", "Off puts every file straight into the top folder.", toggle(s.keepStructure, "Keep folder structure", (v) => void saveSettings({ keepStructure: v }))),
+      row("Google Docs, Sheets and Slides", "They have no file to download. Exports are limited to 10 MB each.", docs),
+      row("Skip already downloaded", "Skip files that are already on disk with the same name and size.", toggle(s.skipDownloaded, "Skip already downloaded files", (v) => void saveSettings({ skipDownloaded: v }))),
+      row("Top download folder name", "Folder inside Chrome's download folder. Empty uses the Drive folder's name.", top),
+    ),
+    h("p", { class: "hint" }, "Folder structure, Google Docs and the top folder name apply to the next scan. Parallel downloads apply right away."),
+  );
+}
+
+// ---------------------------------------------------------------- footer
+
+function renderFooter(): void {
+  footer.className = "bar";
+  footer.replaceChildren();
+  if (m.view === "settings") {
+    footer.classList.add("hidden");
+    return;
+  }
+
+  if (m.queue) {
+    const q = m.queue;
+    const bad = q.counts.failed + q.counts.quota;
+    if (q.runState === "idle") {
+      footer.append(
+        h(
+          "div",
+          { class: "line" },
+          h("button", { class: "btn", onclick: () => void exportReport() }, "Export report"),
+          h("div", { class: "actions" }, bad > 0 ? h("button", { class: "btn", onclick: () => void control("retry-failed") }, "Retry failed") : null, h("button", { class: "btn primary", onclick: () => void control("clear-queue") }, "New folder")),
+        ),
+      );
+      return;
+    }
+    if (m.confirmCancel) {
+      footer.append(
+        h(
+          "div",
+          { class: "confirm" },
+          h("p", null, "Stop all downloads? Files that are already finished stay on your disk."),
+          h("div", { class: "actions" }, h("button", { class: "btn danger", onclick: () => void control("cancel") }, "Cancel downloads"), h("button", { class: "btn", onclick: () => { m.confirmCancel = false; render(); } }, "Keep going")),
+        ),
+      );
+      return;
+    }
+    footer.append(
+      h(
+        "div",
+        { class: "line" },
+        h("button", { class: "btn", onclick: () => void exportReport() }, "Export report"),
+        h(
+          "div",
+          { class: "actions" },
+          q.runState === "paused" ? h("button", { class: "btn primary", onclick: () => void control("resume") }, "Resume") : h("button", { class: "btn", onclick: () => void control("pause") }, "Pause"),
+          h("button", { class: "btn danger", onclick: () => { m.confirmCancel = true; render(); } }, "Cancel"),
+        ),
+      ),
+    );
+    return;
+  }
+
+  if (!m.result || m.scan.status === "scanning") {
+    footer.classList.add("hidden");
+    return;
+  }
+
+  const sel = selectionStats(m.result.files, m.selected);
+  if (m.confirmStart) {
+    footer.append(
+      h(
+        "div",
+        { class: "confirm" },
+        h("p", null, `Download ${sel.count.toLocaleString()} files (${formatBytes(sel.bytes)})? Make sure the drive Chrome saves to has at least ${formatBytes(sel.bytes)} free.`),
+        h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => void doStart() }, "Start download"), h("button", { class: "btn", onclick: () => { m.confirmStart = false; render(); } }, "Back")),
+      ),
+    );
+    return;
+  }
+  footer.append(
+    h(
+      "div",
+      { class: "line" },
+      h("div", { class: "sel num" }, h("b", null, sel.count.toLocaleString()), sel.count === 1 ? " file · " : " files · ", h("b", null, formatBytes(sel.bytes)), h("div", { class: "hint" }, sel.bytes > 0 ? `Needs ${formatBytes(sel.bytes)} free disk space` : "Nothing selected")),
+      h("button", { class: "btn primary", disabled: sel.count === 0, onclick: () => { m.confirmStart = true; render(); } }, "Start"),
+    ),
+  );
+}
+
+// ---------------------------------------------------------------- loop
+
+function render(): void {
+  const top = scroll.scrollTop;
+  renderHeader();
+  if (m.view === "settings") renderSettings();
+  else renderMain();
+  renderFooter();
+  scroll.scrollTop = top;
+}
+
+let lastKey = "";
+async function refresh(): Promise<void> {
+  const r = (await call({ type: "get-state" })) as StateResponse | { ok: false; error: string };
+  if (!r.ok) {
+    m.notice = r.error;
+    render();
+    return;
+  }
+  m.scan = r.scan;
+  m.queue = r.queue;
+  m.settings = r.settings;
+
+  if (r.pendingLink) {
+    const taken = await call({ type: "take-pending-link" });
+    if (taken.ok && "link" in taken && taken.link) {
+      m.link = taken.link;
+      m.view = "main";
+      await startScan();
+      return;
+    }
+  }
+  if (r.scan.status === "done" && r.scan.scannedAt !== m.loadedScanAt && !m.queue) {
+    await loadResult();
+  }
+  const key = JSON.stringify([r.scan, r.queue, r.settings, m.view]);
+  if (key !== lastKey) {
+    lastKey = key;
+    if (m.view === "main" || m.view === "settings") {
+      // Settings view keeps its own inputs; only rebuild it when the user navigates.
+      if (m.view === "settings") renderFooter();
+      else render();
+    }
+  }
+}
+
+render();
+void refresh();
+setInterval(() => void refresh(), 1000);
