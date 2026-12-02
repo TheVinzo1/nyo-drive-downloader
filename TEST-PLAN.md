@@ -212,5 +212,9 @@ Prepare: Chrome signed in to two Google accounts; a folder that only the **secon
 7. Cookie mode in this panel: the file list shows **?** for sizes, and the size line says the size is unknown.
    Sign out of Google and press **Scan folder**: the panel shows the sign-in error with **Run diagnostics** and
    **Use API mode** buttons (diagnostics open in the side panel).
+8. Suggestions, never an automatic switch: scan a folder with more than 100 files in its top level. If cookie
+   mode lists exactly 100 (or 200, 300...), the panel says so and offers **Use API mode**; compare with the count
+   Drive shows. If three or more files fail with the same error, the panel offers **Run diagnostics** and
+   **Use API mode**. The connection mode only changes when you press **Use API mode**.
 
 - [ ] pass

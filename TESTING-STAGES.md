@@ -3,7 +3,7 @@
 Each stage was committed on its own, so you can check out a stage's commit and test it.
 For first-time setup (loading the extension, optional Google Cloud) see `SETUP.md`.
 
-Stages 1 to 7 were built in API mode. Since v0.2 the default is cookie mode (stage 8), so to repeat those
+Stages 1 to 7 were built in API mode. Since v0.2 the default is cookie mode (stage 9), so to repeat those
 stages exactly, first switch to API mode in the service worker console: `await nyo.setMode("api")`
 (back with `await nyo.setMode("cookie")`). The console helpers below work in both modes.
 
@@ -116,10 +116,11 @@ What exists: a collapsible dark panel (Shadow DOM, so Drive's CSS cannot reach i
 a checklist window, Download selected, `x / N files` progress with speed and ETA, Pause/Resume/Cancel and a
 link that opens the side panel. It talks to the same background queue as the side panel, so both stay in sync.
 
-How to test: follow Test 7 in `TEST-PLAN.md`.
+How to test: follow Test 11 in `TEST-PLAN.md`.
 
 Automated check: `npm run build:e2e && NYO_E2E=1 node scripts/smoke/stage8-floating-panel.mjs`
 (needs a display; on a server use `xvfb-run -a`). Logic is covered by `tests/panel-model.test.ts`.
+The same panel in cookie mode is checked by `scripts/smoke/cookie-floating-panel.mjs` (stage 9).
 
 ## Stage 6 - Settings
 
@@ -165,11 +166,18 @@ What exists and where it is checked:
 
 How to test by hand: follow `TEST-PLAN.md`.
 
-## Stage 8 - Cookie mode (default) and diagnostics
+## Stage 9 - Cookie mode (default) and diagnostics
 
 What exists: no-setup cookie mode (scan through `embeddedfolderview`, downloads through
 `drive.usercontent.google.com` with Chrome's own cookies), API mode as a backup under Settings → Connection,
-a Diagnostics section in Settings, and "Run diagnostics" / "Use API mode instead" buttons when cookie mode fails.
+a Diagnostics section in Settings, and "Run diagnostics" / "Use API mode" buttons when cookie mode fails, in the
+side panel and in the floating panel on the Drive page. Two non-silent suggestions (never an automatic switch,
+because API mode needs setup):
+
+- a folder lists a cap-like count (exactly 50, or 100, 200, ...): Drive's folder page may have stopped there,
+  so the panel suggests API mode for that folder;
+- three or more files fail with the same error in cookie mode (not quota, not "file not found"): the panel
+  suggests diagnostics and API mode.
 
 How to test:
 
@@ -178,8 +186,9 @@ How to test:
    (the `true` also tries one real Chrome download and deletes it again).
 3. `await nyo.scan("<folder link>")`: sizes are `0` with `sizeUnknown: true` in cookie mode; then
    `await nyo.queue("start")` and `await nyo.queue("status")` as in stage 3.
-4. In the panel: sizes show as `?`, progress counts files, Settings → Diagnostics shows PASS/FAIL per step.
-5. Sign out of Google and scan: the error offers Run diagnostics and Use API mode instead.
+4. In the side panel and the floating panel: sizes show as `?`, progress counts files, Settings → Diagnostics
+   shows PASS/FAIL per step.
+5. Sign out of Google and scan: the error offers Run diagnostics and Use API mode (both panels).
 
 Automated checks (production build, real Google URLs resolved to a local HTTPS fake with
 `--host-resolver-rules`, a SameSite=Lax session cookie, third-party cookies blocked):
@@ -188,6 +197,8 @@ Automated checks (production build, real Google URLs resolved to a local HTTPS f
 npm run build
 node scripts/smoke/cookie-mode.mjs     # diagnostics, scan, queue, virus-scan page, quota, no access, pause/resume, re-run skip
 node scripts/smoke/cookie-panel.mjs    # side panel walkthrough, records a video (OUT=...) and screenshots (SHOTS=...)
+node scripts/smoke/cookie-floating-panel.mjs  # floating panel on a Drive page: "?" sizes, download, the 100-item
+                                              # and repeated-failure suggestions, signed out, Use API mode (video)
 ```
 
 What these cannot prove: how real Google answers (folder size limits, shared drives, quota pages,
