@@ -1,0 +1,25 @@
+{
+  "name": "nyodrivedown",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NyoDriveDown - download Google Drive folders file by file, no zips.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:e2e": "node scripts/build.mjs --e2e",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "icons": "node scripts/make-icons.mjs",
+    "extension-id": "node scripts/extension-id.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.9",
+    "@types/node": "^26.6.11",
+    "playwright-core": "^1.65.2",
+    "sharp": "^0.35.6",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

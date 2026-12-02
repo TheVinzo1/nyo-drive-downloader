@@ -1,0 +1,151 @@
+# NyoDriveDown - how to test each build stage
+
+Each stage was committed on its own, so you can check out a stage's commit and test it.
+For first-time setup (Google Cloud, loading the extension) see `SETUP.md`.
+
+Automated checks that apply to every stage:
+
+```powershell
+npm install
+npm run typecheck
+npm run build
+npm test
+```
+
+## Stage 1 - Auth + scan (results are logged)
+
+What exists: sign-in with Google, and a recursive folder scan. There is no UI yet.
+
+How to test:
+
+1. `npm run build`, then load `dist/` at `chrome://extensions` (Developer mode -> Load unpacked).
+2. On the extension's card click the blue **service worker** link. A DevTools window opens on the Console tab.
+3. Paste this (use your own folder link) and press Enter:
+   ```js
+   await nyo.scan("https://drive.google.com/drive/folders/YOUR_FOLDER_ID")
+   ```
+4. The first time, Google's sign-in window opens. Pick your account and allow access.
+5. You should see a table of the first 50 files (path, size, kind) and a summary such as
+   `{ files: 120, blocked: 0, skipped: 3 }`. A line `[NyoDriveDown] scan done: ...` is also logged.
+6. Check: file count matches Drive, subfolders are included, no access token appears anywhere in the console.
+7. Try a bad link: `await nyo.scan("hello")` -> "That does not look like a Google Drive folder link."
+
+## Stage 2 - Single-file download
+
+What exists: one Chrome download per file, with the Drive token in an `Authorization` header and the
+file saved to `<Chrome download folder>/<Root>/<sub>/<file>`. Still no UI.
+
+How to test:
+
+1. `npm run build`, reload the extension at `chrome://extensions` (circular arrow on its card).
+2. Open the service worker console again and scan a small folder: `await nyo.scan("<folder link>")`.
+3. Download one file. Match on the end of its path, e.g. a file called `photo.jpg` in a subfolder `Day 1`:
+   ```js
+   await nyo.downloadOne("Day 1/photo.jpg")
+   ```
+4. The console prints `{ downloadId: .., state: "complete" }`.
+5. Open your Chrome download folder: the file is at `<Root folder name>/Day 1/photo.jpg`, same size as in Drive,
+   and it opens normally (not a zip, not renamed).
+6. Run the same command again: Chrome saves `photo (1).jpg` (conflictAction "uniquify").
+7. Try a big file (a few GB): it streams to disk and does not load into memory.
+
+## Stage 3 - Queue and progress
+
+What exists: a persistent download queue (3 parallel by default), progress from `chrome.downloads`,
+Pause / Resume / Cancel / Retry failed, retries with a new token, Drive quota detection.
+Still driven from the console; the side panel comes in stage 4.
+
+How to test (service worker console, after `await nyo.scan("<folder link>")`):
+
+1. `await nyo.queue("start")` -> `{ ok: true, queued: N, skipped: 0 }`. Files start downloading, 3 at a time.
+2. `await nyo.queue("status")` shows counts, speed, ETA and the active files. Run it a few times.
+3. `await nyo.queue("pause")`: running downloads pause and no new file starts. `status` shows `runState: "paused"`.
+4. `await nyo.queue("resume")`: they continue.
+5. Switch Wi-Fi off for ~20 seconds and on again: affected files are retried (status text says
+   `retrying (1/3)`), each with a new token, and finish.
+6. `await nyo.queue("cancel")`: everything stops; `counts.cancelled` shows the rest.
+7. Failed files: `await nyo.queue("retry-failed")` puts them back.
+8. Close the browser while a batch runs, open it again, wait up to 30 seconds: the queue carries on
+   (open the service worker console and run `await nyo.queue("status")`).
+
+## Stage 4 - Side panel
+
+What exists: the real interface. Click the NyoDriveDown toolbar icon and the side panel opens on the right.
+
+How to test:
+
+1. Click the toolbar icon. The panel opens (title "NyoDriveDown").
+2. Paste a link that is not a folder (for example `hello`) and press Scan: a plain error appears.
+3. Paste a Drive folder link, press Scan. You see the folder name, total size, file and folder counts, a
+   coloured bar per type (videos, images, documents, other) and notes (blocked by owner, not downloadable,
+   renamed because of duplicate names).
+4. Use the filters (All / Videos only / Images only / Min size) and the checkboxes in the tree (a folder
+   checkbox selects everything inside). The footer shows how many files and how much space they need.
+5. Press Start, read the confirmation, press Start download. Progress shows percent, bytes, speed, ETA,
+   Done / Active / Waiting / Failed counters, the files running now and the failed ones with a reason.
+6. Pause, Resume, Cancel, Retry failed, Export report (CSV) all work. Close and reopen the panel while a
+   batch runs: progress is still there.
+7. Settings (top right) shows parallel downloads, keep structure, Google Docs handling, skip downloaded,
+   top folder name.
+
+Automated check: `npm run build:e2e && node scripts/smoke/stage4-panel.mjs` drives the panel in a real
+Chromium against a fake Drive server and saves screenshots to `/tmp/nyo-shots`.
+
+## Stage 5 - Button on the Drive page and right-click menu
+
+What exists: a lime "Download folder (no zip)" button at the bottom right of every Drive folder page, and a
+right-click menu entry "Download folder with NyoDriveDown (no zip)" on folder links.
+
+How to test:
+
+1. Open `https://drive.google.com/drive/my-drive`: no button (you are not inside a folder).
+2. Open any folder: the button appears. Click into another folder, then back out to My Drive: the button
+   follows (it shows only inside folders, also with `/drive/u/1/folders/...` account paths).
+3. Click the button: the side panel opens and starts scanning that folder (a shared folder's `resourcekey`
+   is included automatically).
+4. Right-click a folder link (for example in an email or a Doc) and choose the NyoDriveDown entry, or
+   right-click on the page of an open folder: the panel opens and scans.
+
+Automated check: `npm run build:e2e && NYO_E2E=1 node scripts/smoke/stage5-button.mjs`.
+
+## Stage 6 - Settings
+
+What exists: Settings screen (top right of the panel): parallel downloads (1-8), keep folder structure,
+Google Docs/Sheets/Slides handling (skip / export as Office / export as PDF), skip already downloaded,
+top download folder name. Settings are kept in `chrome.storage.local`.
+
+How to test:
+
+1. Open Settings, change a value, close and reopen the panel (or restart Chrome): the value is still there.
+2. Parallel downloads is applied immediately, even in the middle of a batch (watch "Downloading now").
+3. Turn "Keep folder structure" off, scan again: every file lands directly in the top folder, duplicate names
+   get ` (2)`.
+4. Set "Google Docs" to Office, scan a folder that has a Doc: it is saved as `.docx`.
+5. Type a "Top download folder name" such as `MyBackup`, scan, start: files land in `Downloads/MyBackup/...`.
+6. Download a folder, then download it again with "Skip already downloaded" on: the second run says the files
+   are skipped (same name and size already on disk).
+
+Structure, Docs and top-folder settings apply on the next scan. Parallel downloads applies right away.
+
+Automated check: `NYO_E2E=1 node scripts/smoke/stage6-settings.mjs` (after `npm run build:e2e`).
+
+## Stage 7 - Edge cases
+
+What exists and where it is checked:
+
+| Case | Behaviour | Checked by |
+| --- | --- | --- |
+| File the owner blocked from downloading | Listed under "blocked by owner", never attempted | scanner test, stage 4 script |
+| Shortcuts | Resolved to the target once, loops are cut | scanner test |
+| Duplicate names in one folder | Second file becomes `name (2).ext` | sanitize/scanner tests, stage 6 script |
+| Illegal characters, very long paths | Cleaned / shortened (extension kept, 240 chars max) | sanitize tests |
+| Google Docs bigger than 10 MB | Reported as "too large to export", others go on | queue test |
+| Daily download quota | Marked "quota", panel explains to wait and press Retry failed | queue test, stage 3 script |
+| Network drops | Retried 3 times with growing delay and a fresh token | queue tests, stage 3 script |
+| Token expires mid batch | New token on every file start, forced refresh after a 401 | queue test |
+| Disk full | Whole queue pauses with a message, Resume continues | queue test |
+| Chrome or the service worker restarts | Queue is restored and matched against `chrome.downloads` | queue reconcile tests |
+| Re-running a folder | Files already on disk with the same size are skipped | already-downloaded tests, stage 6 script |
+| Huge folders (100k files) | Scanner pages 1000 at a time, queue keeps a cursor instead of rescanning | scanner/queue tests |
+
+How to test by hand: follow `TEST-PLAN.md`.

@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "NyoDriveDown",
+  "version": "0.1.0",
+  "description": "Download a whole Google Drive folder file by file. No zips, folder structure kept.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAscT0umHiMxF4EKQuhoXShXsgqvBclzEPsczaRfSQwAszJ6wqxMkkdXUbNlynkbpsWH/C1RxkamlxYP/ucKGEN7Hf+vZxgBeWTVxSs1fZsb5cYfzRTiPgf5V9x6PJyzvVfsDfV6L/8WIw3U7UsVCx14H2YyI4TIoj0KBIydMCy9vTDK98L+BAtKgodqEa361/nJiiVxYKH5EtslosRVUZrm4CBoWeWaB07zqf3RAYBdYDwsibhi4g6aG6Jf5R0nA+7eFQXaTDhZe19Ol/3Czw5yX29Qc48fcCjkXzwgiSkqpjayc6gEAhkIDLnaU2E4PQQLwp4nWmXwm7KoM5x/lxSQIDAQAB",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "NyoDriveDown",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel/index.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://drive.google.com/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "oauth2": {
+    "client_id": "YOUR_CLIENT_ID.apps.googleusercontent.com",
+    "scopes": ["https://www.googleapis.com/auth/drive.readonly"]
+  },
+  "permissions": ["identity", "downloads", "storage", "unlimitedStorage", "sidePanel", "contextMenus", "alarms"],
+  "host_permissions": ["https://www.googleapis.com/*", "https://drive.google.com/*"]
+}
