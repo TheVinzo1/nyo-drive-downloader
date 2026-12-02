@@ -97,7 +97,8 @@ async function probeFailure(item: QueueItem): Promise<string | null> {
 async function checkComplete(item: QueueItem, downloadId: number): Promise<{ error?: string; bytes?: number } | null> {
   if (!cookieMode()) return null;
   const [d] = await chrome.downloads.search({ id: downloadId });
-  if (!d) return null;
+  // Erased or deleted before this check (for example a web page this queue already removed): not done.
+  if (!d || d.exists === false) return { error: "NYO_FILE_GONE" };
   const bytes = d.fileSize >= 0 ? d.fileSize : d.bytesReceived;
   const gotHtml = /text\/html/i.test(d.mime ?? "") && !/html/i.test(item.mimeType);
   if (!gotHtml && !isSignInUrl(d.finalUrl ?? "")) return { bytes };
