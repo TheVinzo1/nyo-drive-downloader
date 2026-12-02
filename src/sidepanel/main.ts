@@ -207,6 +207,7 @@ async function runDiagnostics(): Promise<void> {
   const link = m.diag.link.trim() || m.link.trim();
   m.diag = { ...m.diag, link, running: true, result: null, report: "", copied: false };
   render();
+  scroll.querySelector(".diag")?.scrollIntoView({ block: "start" });
   const r = await call({ type: "diagnose", link, realDownload: m.diag.realDownload });
   m.diag.running = false;
   if (r.ok && "diagnostics" in r) {
@@ -216,6 +217,7 @@ async function runDiagnostics(): Promise<void> {
     m.diag.report = r.ok ? "" : r.error;
   }
   render();
+  scroll.querySelector(".diag")?.scrollIntoView({ block: "start" });
 }
 
 function openDiagnostics(): void {
@@ -584,7 +586,7 @@ function renderSettings(): void {
       row("Parallel downloads", "How many files download at the same time (1 to 8).", parallel),
       row("Keep folder structure", "Off puts every file straight into the top folder.", toggle(s.keepStructure, "Keep folder structure", (v) => void saveSettings({ keepStructure: v }))),
       row("Google Docs, Sheets and Slides", "They have no file to download. In API mode exports are limited to 10 MB each.", docs),
-      row("Skip already downloaded", "Skip files that are already on disk with the same name and size.", toggle(s.skipDownloaded, "Skip already downloaded files", (v) => void saveSettings({ skipDownloaded: v }))),
+      row("Skip already downloaded", "Skip files that are already on disk with the same name (and size, when Drive tells the size).", toggle(s.skipDownloaded, "Skip already downloaded files", (v) => void saveSettings({ skipDownloaded: v }))),
       row("Top download folder name", "Folder inside Chrome's download folder. Empty uses the Drive folder's name.", top),
     ),
     h("p", { class: "hint" }, "Connection, folder structure, Google Docs and the top folder name apply to the next scan. Parallel downloads apply right away."),

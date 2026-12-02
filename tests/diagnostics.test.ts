@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { formatReport, runDiagnostics, type DiagnosticsDeps } from "../src/lib/diagnostics";
 
@@ -66,6 +67,26 @@ describe("runDiagnostics", () => {
     expect(r.steps.map((s) => s.status)).toEqual(["pass", "pass", "fail", "skip", "skip", "skip"]);
     expect(r.advice).toMatch(/sign in/i);
     expect(r.advice).toMatch(/API mode/);
+  });
+
+  it("follows the virus-scan page like the queue does, and passes with a note", async () => {
+    const warning = readFileSync(new URL("./fixtures/download-virus-scan-warning.html", import.meta.url), "utf8");
+    const r = await runDiagnostics(
+      deps({
+        routes: (url) => {
+          if (url.pathname.startsWith("/drive/")) return res("<html>drive</html>", { url: url.toString() });
+          if (url.pathname === "/embeddedfolderview") return res(listing("Trip", fileRow("fileA000001", "big.mp4")), { url: url.toString() });
+          if (url.hostname === "drive.usercontent.google.com" && url.searchParams.get("uuid"))
+            return res("x", { status: 206, url: url.toString(), headers: { "content-type": "video/mp4", "content-range": "bytes 0-0/7000000000" } });
+          if (url.hostname === "drive.usercontent.google.com") return res(warning, { url: url.toString() });
+          return res("", { status: 404, url: url.toString() });
+        },
+      }),
+      { link: LINK },
+    );
+    expect(r.ok).toBe(true);
+    expect(r.steps.find((s) => s.id === "download")).toMatchObject({ status: "pass" });
+    expect(r.steps.find((s) => s.id === "download")!.detail).toMatch(/virus.*Download anyway.*6\.5 GB/i);
   });
 
   it("names missing site access", async () => {

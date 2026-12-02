@@ -144,9 +144,16 @@ export async function runDiagnostics(deps: DiagnosticsDeps, input: { link: strin
   else {
     fileUrl = cookieDownloadUrl({ id: file.id, mode: "media", mimeType: file.mimeType, resourceKey: file.resourceKey }, parsed.authUser);
     try {
-      const check = await probeCookieDownload(session, fileUrl);
-      if (check.kind !== "ok") return fail("download", describeCheck(check), `${describeCheck(check)}. ${API_HINT}`);
-      pass("download", `Drive sends the first file${check.size !== undefined ? ` (${formatBytes(check.size)})` : ""}`);
+      let check = await probeCookieDownload(session, fileUrl);
+      let note = "";
+      if (check.kind === "virus-scan") {
+        fileUrl = check.url;
+        note = "Drive showed its virus-scan warning; the 'Download anyway' link works";
+        check = await probeCookieDownload(session, fileUrl);
+      }
+      if (check.kind !== "ok") return fail("download", note ? `${note.split(";")[0]}, then: ${describeCheck(check)}` : describeCheck(check), `${describeCheck(check)}. ${API_HINT}`);
+      const size = check.size !== undefined ? ` (${formatBytes(check.size)})` : "";
+      pass("download", note ? `${note}${size}` : `Drive sends the first file${size}`);
     } catch (e) {
       return fail("download", errorText(e), API_HINT);
     }
