@@ -107,3 +107,45 @@ How to test:
    right-click on the page of an open folder: the panel opens and scans.
 
 Automated check: `npm run build:e2e && NYO_E2E=1 node scripts/smoke/stage5-button.mjs`.
+
+## Stage 6 - Settings
+
+What exists: Settings screen (top right of the panel): parallel downloads (1-8), keep folder structure,
+Google Docs/Sheets/Slides handling (skip / export as Office / export as PDF), skip already downloaded,
+top download folder name. Settings are kept in `chrome.storage.local`.
+
+How to test:
+
+1. Open Settings, change a value, close and reopen the panel (or restart Chrome): the value is still there.
+2. Parallel downloads is applied immediately, even in the middle of a batch (watch "Downloading now").
+3. Turn "Keep folder structure" off, scan again: every file lands directly in the top folder, duplicate names
+   get ` (2)`.
+4. Set "Google Docs" to Office, scan a folder that has a Doc: it is saved as `.docx`.
+5. Type a "Top download folder name" such as `MyBackup`, scan, start: files land in `Downloads/MyBackup/...`.
+6. Download a folder, then download it again with "Skip already downloaded" on: the second run says the files
+   are skipped (same name and size already on disk).
+
+Structure, Docs and top-folder settings apply on the next scan. Parallel downloads applies right away.
+
+Automated check: `NYO_E2E=1 node scripts/smoke/stage6-settings.mjs` (after `npm run build:e2e`).
+
+## Stage 7 - Edge cases
+
+What exists and where it is checked:
+
+| Case | Behaviour | Checked by |
+| --- | --- | --- |
+| File the owner blocked from downloading | Listed under "blocked by owner", never attempted | scanner test, stage 4 script |
+| Shortcuts | Resolved to the target once, loops are cut | scanner test |
+| Duplicate names in one folder | Second file becomes `name (2).ext` | sanitize/scanner tests, stage 6 script |
+| Illegal characters, very long paths | Cleaned / shortened (extension kept, 240 chars max) | sanitize tests |
+| Google Docs bigger than 10 MB | Reported as "too large to export", others go on | queue test |
+| Daily download quota | Marked "quota", panel explains to wait and press Retry failed | queue test, stage 3 script |
+| Network drops | Retried 3 times with growing delay and a fresh token | queue tests, stage 3 script |
+| Token expires mid batch | New token on every file start, forced refresh after a 401 | queue test |
+| Disk full | Whole queue pauses with a message, Resume continues | queue test |
+| Chrome or the service worker restarts | Queue is restored and matched against `chrome.downloads` | queue reconcile tests |
+| Re-running a folder | Files already on disk with the same size are skipped | already-downloaded tests, stage 6 script |
+| Huge folders (100k files) | Scanner pages 1000 at a time, queue keeps a cursor instead of rescanning | scanner/queue tests |
+
+How to test by hand: follow `TEST-PLAN.md`.

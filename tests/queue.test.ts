@@ -296,6 +296,21 @@ describe("Drive error reasons", () => {
     expect(t.started.filter((s) => s.itemId === "a")).toHaveLength(2);
   });
 
+  it("does not call the batch finished, or free the slot, while a failure is still being checked", async () => {
+    let release!: (reason: string) => void;
+    const t = setup({ probe: () => new Promise((r) => (release = r)) });
+    t.q.enqueue([item("a"), item("b")], { ...meta, parallel: 1 });
+    await t.q.start();
+    const failing = t.fail("a", "SERVER_FORBIDDEN");
+    await new Promise((r) => setTimeout(r, 0));
+    await t.q.tick();
+    expect(t.q.snapshot().runState).toBe("running");
+    expect(t.started.map((s) => s.itemId)).toEqual(["a"]);
+    release("downloadQuotaExceeded");
+    await failing;
+    expect(t.started.map((s) => s.itemId)).toEqual(["a", "b"]);
+  });
+
   it("treats rate limits as retryable and export-size errors as permanent", async () => {
     const reasons = ["userRateLimitExceeded", "exportSizeLimitExceeded"];
     const t = setup({ probe: async () => reasons.shift() ?? null });

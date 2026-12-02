@@ -331,11 +331,12 @@ export class DownloadQueue {
       this.byDownloadId.delete(oldId);
       await this.deps.downloads.discard(oldId).catch(() => {});
     }
-    this.activeCount--;
     delete item.downloadId;
     item.bytesReceived = 0;
 
+    // The slot stays taken while the failure is classified, so the batch cannot look finished early.
     const outcome = await this.classify(item, code);
+    this.activeCount--;
     switch (outcome.kind) {
       case "retry":
         if (item.attempts < MAX_RETRIES) {
