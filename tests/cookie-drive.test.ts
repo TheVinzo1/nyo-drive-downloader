@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { CookieDriveReader, CookieSignInError, DrivePageError, folderViewUrl, isCapLikeCount, parseEmbeddedFolderView } from "../src/lib/cookie-drive";
+import { CookieDriveReader, CookieSignInError, DrivePageError, folderViewUrl, isCapLikeCount, listingPageUrls, parseEmbeddedFolderView } from "../src/lib/cookie-drive";
 import { DriveApiError } from "../src/lib/drive-client";
 import { FOLDER_MIME } from "../src/lib/types";
 
@@ -82,9 +82,23 @@ describe("parseEmbeddedFolderView (real Drive HTML)", () => {
     expect(parseEmbeddedFolderView(html).entries[0]!.mimeType).toBe("application/octet-stream");
   });
 
-  it("throws a clear 'Drive changed' error when the page structure is unknown", () => {
+  it("throws a clear error when the page structure is unknown", () => {
     expect(() => parseEmbeddedFolderView("<html><head><title>x</title></head><body>new design</body></html>")).toThrow(DrivePageError);
+    expect(() => parseEmbeddedFolderView("<html><head><title>x</title></head><body>new design</body></html>")).toThrow(/without a file list.*may not be able to open this folder/);
     expect(() => parseEmbeddedFolderView("<html><body>no title</body></html>")).toThrow(/switch to API mode/i);
+  });
+
+  it("accepts extra classes on the list, entry and title elements", () => {
+    const html = page("R", [{ id: "f1", href: "https://drive.google.com/file/d/f1abcdefghij/view", icon: "text/plain", name: "a.txt" }])
+      .replace('class="flip-entries"', 'class="flip-entries flip-entries-list"')
+      .replace('<div class="flip-entry" id', '<div class="flip-entry flip-entry-selected" id')
+      .replace('class="flip-entry-title"', 'class="flip-entry-title notranslate"');
+    expect(parseEmbeddedFolderView(html).entries).toEqual([{ id: "f1abcdefghij", name: "a.txt", mimeType: "text/plain" }]);
+  });
+
+  it("does not mistake other flip-entry-* elements for entries", () => {
+    const html = page("R", [{ id: "f1", href: "https://drive.google.com/file/d/f1abcdefghij/view", icon: "text/plain", name: "a.txt" }]);
+    expect(parseEmbeddedFolderView(html).entries).toHaveLength(1);
   });
 
   it("refuses to return a partial list when an entry cannot be read", () => {
@@ -124,6 +138,45 @@ describe("CookieDriveReader", () => {
   it("puts authuser and resourcekey into the folder URL", () => {
     expect(folderViewUrl({ id: "abc", resourceKey: "0-k" }, "1")).toBe("https://drive.google.com/embeddedfolderview?id=abc&resourcekey=0-k&authuser=1");
     expect(folderViewUrl({ id: "abc" })).toBe("https://drive.google.com/embeddedfolderview?id=abc");
+  });
+
+  it("knows a second address form for numbered accounts: the /u/N/ path prefix", () => {
+    expect(listingPageUrls({ id: "abc", resourceKey: "0-k" }, "2")).toEqual([
+      "https://drive.google.com/embeddedfolderview?id=abc&resourcekey=0-k&authuser=2",
+      "https://drive.google.com/u/2/embeddedfolderview?id=abc&resourcekey=0-k",
+    ]);
+    expect(listingPageUrls({ id: "abc" })).toEqual(["https://drive.google.com/embeddedfolderview?id=abc"]);
+    expect(listingPageUrls({ id: "abc" }, "me@example.com")).toEqual(["https://drive.google.com/embeddedfolderview?id=abc&authuser=me%40example.com"]);
+  });
+
+  it("tries the /u/N/ address when the authuser address has no file list, and uses it", async () => {
+    const urls: string[] = [];
+    const f = vi.fn(async (u: RequestInfo | URL) => {
+      urls.push(String(u));
+      return String(u).includes("/u/2/") ? htmlResponse(GDOWN, 200, String(u)) : htmlResponse("<html><head><title>Google Drive - You need access</title></head><body></body></html>", 200, String(u));
+    });
+    const r = new CookieDriveReader({ fetch: f as unknown as typeof fetch, authUser: "2" });
+    expect((await r.getFile({ id: "rootId12345" })).name).toBe("gdown");
+    expect(urls).toEqual(["https://drive.google.com/embeddedfolderview?id=rootId12345&authuser=2", "https://drive.google.com/u/2/embeddedfolderview?id=rootId12345"]);
+  });
+
+  it("when neither address has a list, describes the page without names and says both were tried", async () => {
+    const f = vi.fn(async (u: RequestInfo | URL) =>
+      String(u).includes("/u/2/") ? htmlResponse("<html>404</html>", 404, String(u)) : htmlResponse("<html><head><title>My Private Folder</title></head><body></body></html>", 200, String(u)),
+    );
+    const r = new CookieDriveReader({ fetch: f as unknown as typeof fetch, authUser: "2" });
+    const err = (await r.getFile({ id: "rootId12345" }).then(() => null, (e: unknown) => e)) as Error;
+    expect(err).toBeInstanceOf(DrivePageError);
+    expect(err.message).toMatch(/HTTP 200.*title hidden.*no flip-entries/);
+    expect(err.message).toMatch(/also tried \/u\/2\/: HTTP 404/);
+    expect(err.message).not.toMatch(/My Private Folder|rootId12345/);
+  });
+
+  it("makes one request when the link names no numbered account", async () => {
+    const f = vi.fn(async () => htmlResponse("<html><head><title>x</title></head><body></body></html>"));
+    const r = new CookieDriveReader({ fetch: f as unknown as typeof fetch });
+    await expect(r.getFile({ id: "rootId12345" })).rejects.toBeInstanceOf(DrivePageError);
+    expect(f).toHaveBeenCalledTimes(1);
   });
 
   it("maps 404 to a DriveApiError the scanner already understands", async () => {

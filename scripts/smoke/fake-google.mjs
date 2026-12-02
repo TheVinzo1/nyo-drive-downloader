@@ -27,6 +27,8 @@ export const ROOT_ID = "rootFolder01";
 export const CAP_ID = "capFolder001";
 /** Three files that all fail the same way (no access), plus one that works. */
 export const FAIL_ID = "failFolder01";
+/** Visible only to the third signed-in account (/u/2/ or authuser=2). */
+export const ACCT2_ID = "acct2Folder1";
 export const BIG = 12 * 1024 * 1024;
 
 export const TREE = {
@@ -56,6 +58,11 @@ export const TREE = {
       ...[1, 2, 3].map((n) => file(`failLock000${n}`, `locked-${n}.pdf`, 100, "application/pdf", { locked: true })),
       file("failOkay0001", "readme.txt", 50, "text/plain"),
     ],
+  },
+  [ACCT2_ID]: {
+    title: "Second Account Folder",
+    account: "2",
+    entries: [file("acct2File001", "notes.txt", 300, "text/plain", { account: "2" }), file("acct2File002", "photo.jpg", 400, "image/jpeg", { account: "2" })],
   },
   folderRkey01: { title: "Old share", resourceKey: "0-folderRK", entries: [file("fileRkey0001", "r.txt", 700, "text/plain", { resourceKey: "0-fileRK" })] },
 };
@@ -92,6 +99,9 @@ const virusScanPage = (id) =>
   `<!DOCTYPE html><html><head><title>Google Drive - Virus scan warning</title><meta http-equiv="content-type" content="text/html; charset=utf-8"/></head><body><div class="uc-main"><div id="uc-text"><p class="uc-warning-caption">Google Drive can't scan this file for viruses.</p><p class="uc-warning-subcaption"><span class="uc-name-size"><a href="/open?id=${id}">big.bin</a> (12M)</span> is too large for Google to scan for viruses. Would you still like to download this file?</p><form id="download-form" action="https://drive.usercontent.google.com/download" method="get"><input type="submit" id="uc-download-link" class="goog-inline-block jfk-button jfk-button-action" value="Download anyway"/><input type="hidden" name="id" value="${id}"><input type="hidden" name="export" value="download"><input type="hidden" name="confirm" value="t"><input type="hidden" name="uuid" value="0f6c2a1e-fake-uuid-0001"></form></div></div></body></html>`;
 
 const quotaPage = `<!DOCTYPE html><html><head><title>Google Drive - Quota exceeded</title></head><body><p class="uc-error-caption">Sorry, you can't view or download this file at this time.</p><p class="uc-error-subcaption">Too many users have viewed or downloaded this file recently. Please try accessing the file again later.</p></body></html>`;
+// What real Drive sends to an account without access to embeddedfolderview is unconfirmed; this models
+// the symptom users reported: HTTP 200, a title, no file list.
+const needAccessListing = `<!DOCTYPE html><html><head><title>Google Drive - You need access</title></head><body><h1>You need access</h1><p>Request access, or switch to an account with access.</p></body></html>`;
 const noAccessPage = `<!DOCTYPE html><html><head><title>Google Drive - You need access</title></head><body><h1>You need access</h1><p>Request access, or switch to an account with access.</p></body></html>`;
 
 function cookies(req) {
@@ -117,6 +127,8 @@ function makeCert() {
 export function startFakeGoogle({ port = 8443, privateRoot = true } = {}) {
   const log = [];
   const hits = new Map();
+  // Real Drive may or may not honour ?authuser= on embeddedfolderview; the smoke test checks both.
+  let honorAuthuserParam = true;
   const server = https.createServer(makeCert(), (req, res) => {
     const host = (req.headers.host ?? "").replace(/:\d+$/, "");
     const url = new URL(req.url, `https://${host}`);
@@ -158,11 +170,14 @@ export function startFakeGoogle({ port = 8443, privateRoot = true } = {}) {
       if (/^\/drive(\/u\/\d+)?\/my-drive$/.test(url.pathname)) return signedIn ? html(200, "<html><head><title>My Drive - Google Drive</title></head><body>drive</body></html>") : toSignIn();
       const page = url.pathname.match(/^\/drive(?:\/u\/\d+)?\/folders\/([^/]+)$/);
       if (page) return html(200, drivePage(TREE[page[1]]?.title ?? "Folder"));
-      if (url.pathname === "/embeddedfolderview") {
+      const efv = url.pathname.match(/^(?:\/u\/(\d+))?\/embeddedfolderview$/);
+      if (efv) {
         const id = url.searchParams.get("id");
         const f = TREE[id];
         if (!f) return html(404, "<html><head><title>Not Found</title></head><body>404</body></html>");
         if (privateRoot && !signedIn) return toSignIn();
+        const account = efv[1] ?? (honorAuthuserParam ? url.searchParams.get("authuser") : null) ?? "0";
+        if (f.account && f.account !== account) return html(200, needAccessListing);
         if (f.resourceKey && url.searchParams.get("resourcekey") !== f.resourceKey) return html(404, "<html><head><title>Not Found</title></head><body>404</body></html>");
         return html(200, folderPage(f));
       }
@@ -176,6 +191,7 @@ export function startFakeGoogle({ port = 8443, privateRoot = true } = {}) {
       if (privateRoot && !signedIn) return toSignIn();
       if (e.resourceKey && url.searchParams.get("resourcekey") !== e.resourceKey) return html(404, "<html><head><title>Not Found</title></head><body>404</body></html>");
       if (e.locked) return html(403, noAccessPage);
+      if (e.account && url.searchParams.get("authuser") !== e.account) return html(403, noAccessPage);
       if (e.quota) return html(200, quotaPage);
       if (e.flaky && !req.headers.range) {
         const n = (hits.get(id) ?? 0) + 1;
@@ -209,6 +225,7 @@ export function startFakeGoogle({ port = 8443, privateRoot = true } = {}) {
   return {
     log,
     port,
+    setHonorAuthuserParam: (v) => (honorAuthuserParam = v),
     hostRules: `${HOSTS.map((h) => `MAP ${h} 127.0.0.1:${port}`).join(", ")}, MAP *.google.com ~NOTFOUND, MAP *.googleusercontent.com ~NOTFOUND, MAP *.gstatic.com ~NOTFOUND`,
     close: () => server.close(),
   };
