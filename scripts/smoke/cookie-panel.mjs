@@ -2,7 +2,7 @@
 // screenshots. Run: `npm run build && node scripts/smoke/cookie-panel.mjs` (OUT=<video.webm>, SHOTS=<dir>).
 import { launch } from "./launch.mjs";
 import { startFakeGoogle, ROOT_ID } from "./fake-google.mjs";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 
 const W = 440;
 const H = 820;
@@ -19,7 +19,7 @@ const check = (ok, what, extra = "") => {
 
 const fake = startFakeGoogle();
 const sid = { name: "SID", value: "fake-session", domain: ".google.com", path: "/", secure: true, httpOnly: true, sameSite: "Lax", expires: Math.floor(Date.now() / 1000) + 86400 };
-const { context, extId, close } = await launch({ videoDir, size: { width: W, height: H }, hostRules: fake.hostRules, cookies: [sid] });
+const { context, sw, extId, close } = await launch({ videoDir, size: { width: W, height: H }, hostRules: fake.hostRules, cookies: [sid] });
 await context.addInitScript(() => {
   addEventListener("DOMContentLoaded", () => {
     const c = document.createElement("div");
@@ -75,6 +75,18 @@ await pause(1200);
 const diagText = await page.locator(".diag-result").innerText();
 check(/Every check passed/.test(diagText) && (diagText.match(/PASS/g) ?? []).length === 6, "diagnostics button shows six passing steps", diagText.split("\n")[0]);
 await page.screenshot({ path: `${shots}/2-diagnostics-pass.png` });
+check(/contains the names of the files and folders/.test(await page.locator(".save-page .hint").first().innerText()), "Save listing page says the file contains file names");
+await click(page.locator('.save-page button:has-text("Save listing page")'));
+await page.waitForSelector('.save-page [role="status"]', { timeout: 15000 });
+const savedNote = await page.locator('.save-page [role="status"]').innerText();
+check(/^Saved nyodrivedown-listing-page-.*\.html/.test(savedNote), "Save listing page saves a file", savedNote);
+// Under Playwright the file lands in a temp folder with a random name, so find it by its blob: address.
+const saved = await sw.evaluate(() =>
+  chrome.downloads.search({ limit: 0 }).then((all) => all.find((d) => d.url.startsWith("blob:") && d.state === "complete")?.filename),
+);
+const savedText = saved ? readFileSync(saved, "utf8") : "";
+check(/CONTAINS THE NAMES OF FILES AND FOLDERS/.test(savedText) && /flip-entries/.test(savedText) && /a\.txt/.test(savedText), "the saved page has the warning header and the raw listing", saved);
+check(savedText.length > 0 && !savedText.includes("fake-session"), "the saved page has no cookie values");
 await click(page.locator('button:has-text("Back")').or(page.locator('button:has-text("Settings")')).first());
 await pause(400);
 

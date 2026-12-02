@@ -32,7 +32,9 @@ export type Request =
   | { type: "take-pending-link" }
   | { type: "clear-queue" }
   | { type: "get-report" }
-  | { type: "diagnose"; link: string; realDownload?: boolean };
+  | { type: "diagnose"; link: string; realDownload?: boolean }
+  /** Opt-in: the raw (sanitized) embeddedfolderview page(s) for this link, to save as a file. */
+  | { type: "save-listing-page"; link: string };
 
 export interface StateResponse {
   ok: true;
@@ -47,6 +49,7 @@ export type Response =
   | StateResponse
   | { ok: true; result?: ScanResult | null; link?: string | null; csv?: string; queued?: number; skipped?: number; statuses?: Record<string, ItemStatus> }
   | { ok: true; diagnostics: DiagnosticsResult; report: string }
+  | { ok: true; listingFile: { filename: string; text: string } }
   | { ok: false; error: string };
 
 export function send<T extends Response = Response>(req: Request): Promise<T> {

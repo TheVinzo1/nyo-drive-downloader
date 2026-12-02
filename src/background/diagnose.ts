@@ -1,6 +1,8 @@
-import { isSignInUrl } from "../lib/cookie-drive";
+import { fetchListingPage, isSignInUrl, listingPageUrls } from "../lib/cookie-drive";
 import { formatReport, runDiagnostics, type DiagnosticsResult } from "../lib/diagnostics";
+import { parseFolderLink } from "../lib/folder-link";
 import { formatBytes } from "../lib/format";
+import { buildListingPageFile, type ListingPage } from "../lib/listing-page";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -45,4 +47,24 @@ export async function diagnose(link: string, realDownload = false): Promise<{ di
   );
   const report = formatReport(diagnostics, { version: chrome.runtime.getManifest().version, userAgent: navigator.userAgent });
   return { diagnostics, report };
+}
+
+/** Every address cookie mode would try for this folder, as one sanitized file. Uses cookies only, no token. */
+export async function listingPageFile(link: string): Promise<{ filename: string; text: string }> {
+  const parsed = parseFolderLink(link);
+  if (!parsed) throw new Error("That is not a Google Drive folder link.");
+  const deps = { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init), maxRetries: 1 };
+  const pages: ListingPage[] = [];
+  for (const url of listingPageUrls(parsed, parsed.authUser)) {
+    pages.push(
+      await fetchListingPage(deps, url).catch((e: unknown) => ({
+        requestUrl: url,
+        status: 0,
+        finalUrl: "",
+        contentType: `not loaded: ${e instanceof Error ? e.message : String(e)}`,
+        html: "",
+      })),
+    );
+  }
+  return buildListingPageFile(pages, { version: chrome.runtime.getManifest().version, savedAt: Date.now() });
 }

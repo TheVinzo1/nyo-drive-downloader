@@ -1,7 +1,7 @@
 import { buildCsv, type ReportRow } from "../lib/report";
 import type { Request, Response, StateResponse } from "../lib/messages";
 import type { ItemStatus } from "../lib/types";
-import { diagnose } from "./diagnose";
+import { diagnose, listingPageFile } from "./diagnose";
 import { getQueue, maintain, startFromScan, clearQueue } from "./queue-runtime";
 import { cancelScan, getScanResult, getScanState, loadSettings, saveSettings, startScan } from "./scan-runner";
 
@@ -92,6 +92,8 @@ export async function handleMessage(req: Request): Promise<Response> {
       }
       case "diagnose":
         return { ok: true, ...(await diagnose(req.link, req.realDownload)) };
+      case "save-listing-page":
+        return { ok: true, listingFile: await listingPageFile(req.link) };
       case "open-folder":
       case "open-side-panel":
         return { ok: false, error: `${req.type} is handled by the service worker listener` };
