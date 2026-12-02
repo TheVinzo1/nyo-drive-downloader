@@ -1,0 +1,6 @@
+node_modules/
+dist/
+dist-e2e/
+*.pem
+*.log
+.DS_Store
