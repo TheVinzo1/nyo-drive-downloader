@@ -20,6 +20,8 @@ export async function loadSettings(): Promise<Settings> {
 export async function saveSettings(s: Settings): Promise<Settings> {
   const clean = normalizeSettings(s);
   await chrome.storage.local.set({ settings: clean });
+  // A scan error belongs to the connection mode that produced it.
+  if (state.status === "error" && state.mode && state.mode !== clean.mode) await setState({ status: "idle" });
   return clean;
 }
 

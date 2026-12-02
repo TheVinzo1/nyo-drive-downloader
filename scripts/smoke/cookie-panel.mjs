@@ -116,7 +116,9 @@ await pause(1500);
 await click(page.locator('button:has-text("Back")').or(page.locator('button:has-text("Settings")')).first());
 await click(page.locator('button:has-text("Use API mode instead")'));
 await pause(1200);
-check(/Switched to API mode/.test(await page.locator(".scroll").innerText()), "switching to API mode explains the setup it needs");
+const afterSwitch = await page.locator(".scroll").innerText();
+check(/Switched to API mode/.test(afterSwitch), "switching to API mode explains the setup it needs");
+check(!/Google asked to sign in/.test(afterSwitch), "the old cookie-mode error is cleared after switching");
 await page.screenshot({ path: `${shots}/9-switched-to-api.png` });
 await pause(1000);
 
