@@ -2,9 +2,8 @@
 
 Everything in the code blocks is meant to be pasted into the Developer Dashboard as is.
 
-> RE-CHECK after the "Cookie mode" change merges: sections 4 (single purpose), 5 (permissions), 6 (data usage) and the
-> description lines about Google sign-in may change. Each permission is its own small block so it is easy to edit,
-> add or delete. See STORE-PUBLISHING.md, "Re-check after Cookie mode".
+> Updated for v0.2 (cookie mode is the default, OAuth "API mode" is an optional backup). The permission blocks in
+> section 5 match `manifest.json` exactly; `tests/manifest.test.ts` and `npm run package` check the host permissions.
 
 ## 1. Title (max 75 characters)
 
@@ -25,10 +24,12 @@ NyoDriveDown downloads a whole Google Drive folder file by file, without zip fil
 
 Built for big folders (hundreds of GB or more) where Drive's own "download as zip" fails or takes forever.
 
+NO SETUP: it uses the Google account you are already signed in to in Chrome. No extra sign-in, no Google Cloud project.
+
 HOW IT WORKS
-1. Open a Drive folder and click the "Download folder (no zip)" button, or paste a folder link into the side panel.
-2. NyoDriveDown scans the folder and all its subfolders and shows the total size and a tree with checkboxes.
-3. Untick what you do not need, check that your disk has enough space, press Start.
+1. Open a Drive folder: a small NyoDriveDown panel appears at the bottom right. Press "Scan folder" (or paste a folder link into the side panel).
+2. NyoDriveDown scans the folder and all its subfolders and shows the files with checkboxes and type tabs.
+3. Untick what you do not need, check that your disk has enough space, press "Download selected".
 4. Chrome saves every file into your normal download folder, in sub-folders that match your Drive folders.
 
 FEATURES
@@ -37,17 +38,20 @@ FEATURES
 - Handles very large folders: the queue is saved, so you can close the panel and carry on
 - Pause, resume, cancel and "Retry failed"
 - Filters: videos only, images only, minimum size
-- Skips files that are already on your disk with the same name and size
+- Skips files that are already on your disk
+- Built-in diagnostics: if something does not work, it tells you which step failed
+- Optional "API mode" (official Google Drive API with your own OAuth client) as a backup
 - Google Docs, Sheets and Slides can be exported as Office files or PDF, or skipped
 - CSV report of every file and its result
 - Right-click a Drive folder link to download it
 - No server, no analytics, no tracking: everything runs inside your browser
 
 PRIVACY
-NyoDriveDown talks only to Google's Drive API. Your files and your sign-in token are never sent to the developer or to anyone else. Settings and the queue are kept on your computer only. Read-only access: the extension cannot change or delete anything in your Drive.
+NyoDriveDown talks only to Google (Drive). It never reads or stores your Google cookies or password: Chrome attaches your existing Google session to the requests, exactly as for a Drive tab. Nothing is sent to the developer or to anyone else. Settings and the queue are kept on your computer only. It only reads: it cannot change or delete anything in your Drive.
 
 NOTES
-- Needs a Google account that can see the folder.
+- Needs to be signed in to Google Drive in Chrome with an account that can see the folder.
+- File sizes appear as each file starts downloading (Drive's folder page does not show them).
 - Google limits very heavy downloads per file and per day. If a file is blocked, wait and press "Retry failed".
 - NyoDriveDown is an independent tool and is not affiliated with Google. "Google Drive" is a trademark of Google LLC.
 ```
@@ -55,7 +59,7 @@ NOTES
 ## 4. Single purpose (Privacy practices tab)
 
 ```
-NyoDriveDown has one purpose: it downloads the files of a Google Drive folder (including subfolders) to the user's computer one file at a time, keeping the folder structure.
+NyoDriveDown has one purpose: it downloads the files of a Google Drive folder (including subfolders) to the user's computer one file at a time, keeping the folder structure. Its two connection modes (the browser's existing Google Drive session by default, or the Google Drive API as an optional backup) serve only this purpose.
 ```
 
 ## 5. Permission justifications (Privacy practices tab)
@@ -65,7 +69,7 @@ no longer exist and add blocks for new ones.
 
 **identity**
 ```
-Lets the user sign in with their Google account (chrome.identity.getAuthToken) so the extension can read the Drive folder they ask to download, using the read-only drive.readonly scope. The token is used only for requests to Google's Drive API and is never stored or logged by the extension.
+Used only by the optional "API mode" (Settings > Connection), a backup for when the default mode cannot read a folder. In API mode the user signs in with chrome.identity.getAuthToken, read-only drive.readonly scope, and the token is used only for requests to Google's Drive API. It is never stored or logged by the extension. The default mode does not use this permission.
 ```
 
 **downloads**
@@ -98,14 +102,29 @@ Adds a right-click item, "Download folder with NyoDriveDown (no zip)", on Google
 A repeating alarm (every 30 seconds, only while a download is running) wakes the extension's background service worker so the queue keeps starting the next files and updating progress. The alarm is removed when the queue is idle.
 ```
 
-**Host permission: https://www.googleapis.com/\***
-```
-The extension calls the Google Drive API on www.googleapis.com to list the files in the chosen folder and to download file contents. It contacts no other server.
-```
-
 **Host permission: https://drive.google.com/\***
 ```
-Used to add the "Download folder (no zip)" button on Google Drive folder pages (content script) and to recognise Drive folder links for the right-click menu. The script only reads the page address and adds one button; it does not read or change any Drive content.
+Default mode: reads the list of files in the folder the user chose from Drive's folder page (drive.google.com/embeddedfolderview) using the user's existing Drive session, and checks that the user is signed in. Also shows the NyoDriveDown panel on Google Drive folder pages (content script, which only reads the page address) and recognises Drive folder links for the right-click menu. It does not change any Drive content.
+```
+
+**Host permission: https://drive.usercontent.google.com/\***
+```
+Default mode: Google Drive serves file downloads from this host (drive.usercontent.google.com/download). The extension checks the first byte of a download link to find out the file size or whether Google answered with a warning page (virus-scan warning for large files, quota, sign-in) instead of the file, so it can follow the warning's "Download anyway" link or report the problem.
+```
+
+**Host permission: https://docs.google.com/\***
+```
+Default mode: Google Docs, Sheets and Slides have no file to download; if the user enables it in Settings, the extension exports them as .docx/.xlsx/.pptx or PDF through docs.google.com/.../export.
+```
+
+**Host permission: https://\*.googleusercontent.com/\***
+```
+Google redirects Docs exports (and some downloads) to a googleusercontent.com address. The extension follows that redirect when it checks an export link, to tell a real file from an error page.
+```
+
+**Host permission: https://www.googleapis.com/\***
+```
+Optional API mode only: calls the Google Drive API on www.googleapis.com to list the files in the chosen folder and to download file contents. Not used in the default mode.
 ```
 
 **Remote code**
@@ -115,18 +134,21 @@ No, I am not using remote code. All JavaScript is packaged inside the extension.
 
 ## 6. Data usage (Privacy practices tab)
 
-- The extension handles the user's Google sign-in token and Drive file metadata, but it does not transmit them to the developer or to any third party. The only network traffic is to Google's own Drive API.
-- Suggested checkbox: tick **Authentication information** (the OAuth token). Leave the other data types unticked.
+- The extension handles Drive file metadata (names, types, folder structure) and, in the optional API mode, a Google sign-in token. In the default mode it makes requests to Google with the browser's existing Google session; it never reads, stores or transmits cookies itself (it has no `cookies` permission). Nothing is transmitted to the developer or any third party; all network traffic goes to Google.
+- Suggested checkboxes: **Authentication information** (requests are authenticated with the user's Google session or, in API mode, an OAuth token) and **Website content** (it reads the file list from Drive's folder page). Leave the other data types unticked. This is a judgement call; declaring more is safer than declaring less.
 - Tick all three certifications ("I do not sell...", "I do not use or transfer...", "I do not use or transfer... for creditworthiness or lending").
 - Privacy policy URL: the hosted copy of `PRIVACY.md` (see STORE-PUBLISHING.md, "Host the privacy policy").
 
 ## 7. Test instructions (Distribution tab, "Test instructions")
 
 ```
-NyoDriveDown reads the user's own Google Drive using Google sign-in (read-only scope). It is published as an unlisted, personal-use extension and its Google OAuth consent screen is in Testing mode, so sign-in only works for the developer's own approved test account. A reviewer can still check that the extension installs and works as described: click the toolbar icon to open the side panel (folder link box, settings page), and open any https://drive.google.com/drive/folders/<id> page to see the "Download folder (no zip)" button and the right-click menu item. No data is collected, there is no server and no remote code.
+No account or setup is needed beyond being signed in to Google in Chrome. To test:
+1. Sign in to https://drive.google.com with any Google account.
+2. Open a Drive folder that has a few files (any folder you own, or a public folder shared as "Anyone with the link").
+3. The NyoDriveDown panel appears at the bottom right of the Drive page. Press "Scan folder", then "Download selected". The files are saved one by one into the Chrome download folder, in a sub-folder named after the Drive folder.
+4. The toolbar icon opens the side panel with the same scan, a Settings page, and Settings > Diagnostics, which checks each step and reports which one fails.
+The optional "API mode" (Settings > Connection) needs the developer's own Google Cloud OAuth client and is not needed for testing. No data is collected, there is no server and no remote code.
 ```
-
-(Update this text if sign-in or the permissions change after the Cookie mode merge.)
 
 ## 8. Other listing fields
 
@@ -144,5 +166,6 @@ NyoDriveDown reads the user's own Google Drive using Google sign-in (read-only s
 | Promo video | none |
 
 Note on the screenshots: they are real screenshots of the side panel, taken against the local fake Drive used by the
-smoke tests (folder "Test Folder", files like `big.bin`). That is fine for the Store. Re-create them with
-`npm run build:e2e` then `npm run store-assets` if the interface changes.
+smoke tests (folder "Test Folder", files like `big.bin`), in API mode (exact sizes shown). That is fine for the Store.
+In the default cookie mode sizes show as "?" until download; consider adding a cookie-mode screenshot. Re-create them
+with `npm run build:e2e` then `npm run store-assets` if the interface changes.

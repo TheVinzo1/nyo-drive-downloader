@@ -36,6 +36,8 @@ await page.screenshot({ path: `${raw}/3.png` });
 await page.waitForSelector('button:has-text("New folder")', { timeout: 60000 });
 await page.screenshot({ path: `${raw}/4.png` });
 await page.click('button:has-text("Settings")');
+// The run above needs the fake Drive API; the Store picture should show the default connection.
+await page.selectOption('select[aria-label="Connection"]', "cookie");
 await page.waitForTimeout(300);
 await page.screenshot({ path: `${raw}/5.png` });
 await close();

@@ -1,8 +1,10 @@
 // Builds the extension and writes a Chrome Web Store upload zip: release/nyodrivedown-<version>.zip
 //
-//   npm run package                          production build + zip (stops if client_id is still the placeholder)
-//   npm run package -- --allow-placeholder   first draft upload, before the OAuth client exists
+//   npm run package                          production build + zip. A placeholder client_id is allowed: cookie mode
+//                                            (the default) needs no OAuth client; only the optional API mode does.
+//   npm run package -- --require-client-id   stop if client_id is still the placeholder (when API mode must work)
 //   npm run package -- --keep-key            keep "key" in the packaged manifest (not recommended, see STORE-PUBLISHING.md)
+//   (--allow-placeholder is still accepted; it is the default now.)
 //
 // The zip is written without any external tool (no `zip` binary needed, works on Windows) and is reproducible:
 // same input files give the same zip bytes.
@@ -16,7 +18,7 @@ import { deflateRawSync } from "node:zlib";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = resolve(root, "dist");
 const args = new Set(process.argv.slice(2));
-const allowPlaceholder = args.has("--allow-placeholder");
+const requireClientId = args.has("--require-client-id");
 const keepKey = args.has("--keep-key");
 const PLACEHOLDER_CLIENT_ID = "YOUR_CLIENT_ID.apps.googleusercontent.com";
 
@@ -44,11 +46,13 @@ if (!manifest.description || manifest.description.length > 132) problems.push("d
 if (pkg.version !== manifest.version) problems.push(`package.json version (${pkg.version}) and manifest.json version (${manifest.version}) differ. Keep them equal.`);
 if (!manifest.icons?.["128"]) problems.push('icons must include a "128" icon.');
 const clientId = manifest.oauth2?.client_id;
-if (!clientId) problems.push("oauth2.client_id is missing.");
-else if (clientId === PLACEHOLDER_CLIENT_ID && !allowPlaceholder) {
-  problems.push(
-    `oauth2.client_id is still the placeholder. Create the OAuth client first (STORE-PUBLISHING.md, part 5) and paste it into manifest.json.\n  For the very first draft upload only, run: npm run package -- --allow-placeholder`,
-  );
+if (!clientId) problems.push("oauth2.client_id is missing (keep the placeholder if you do not use API mode).");
+else if (clientId === PLACEHOLDER_CLIENT_ID && requireClientId) {
+  problems.push("oauth2.client_id is still the placeholder, and --require-client-id was given. Create the OAuth client (STORE-PUBLISHING.md, part 5) and paste it into manifest.json.");
+}
+const COOKIE_HOSTS = ["https://drive.google.com/*", "https://drive.usercontent.google.com/*", "https://docs.google.com/*", "https://*.googleusercontent.com/*"];
+for (const host of COOKIE_HOSTS) {
+  if (!manifest.host_permissions?.includes(host)) problems.push(`host_permissions must include "${host}" (cookie mode lists and downloads through it).`);
 }
 const referenced = [
   manifest.background?.service_worker,
@@ -86,7 +90,10 @@ for (const f of files.filter((n) => /\.(js|css|html)$/.test(n))) {
 if (problems.length) fail(`fix these first:\n  - ${problems.join("\n  - ")}`);
 
 if (clientId === PLACEHOLDER_CLIENT_ID) {
-  console.warn("\nWARNING: the client_id is the placeholder. Use this zip only for the first draft upload (to get the extension ID). Do not submit it for review.\n");
+  console.warn(
+    "\nNote: client_id is the placeholder. Cookie mode (the default) works; the optional API mode will say \"bad client id\" in this zip.\n" +
+      "That is fine to submit. To make API mode work too, add a client ID (STORE-PUBLISHING.md, part 5) and package again.\n",
+  );
 }
 
 // 5. Write the zip.

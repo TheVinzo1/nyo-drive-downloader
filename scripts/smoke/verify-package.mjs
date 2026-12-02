@@ -29,6 +29,9 @@ const manifest = JSON.parse(readFileSync(join(unpacked, "manifest.json"), "utf8"
 ok("manifest.json is at the zip root", manifest.manifest_version === 3);
 ok('no "key" in the packaged manifest', !("key" in manifest));
 ok("no source maps in the zip", !JSON.stringify(readdirSync(unpacked, { recursive: true })).includes(".map"));
+for (const host of ["https://drive.google.com/*", "https://drive.usercontent.google.com/*", "https://docs.google.com/*", "https://*.googleusercontent.com/*"]) {
+  ok(`cookie-mode host permission ${host}`, manifest.host_permissions?.includes(host));
+}
 
 const profile = mkdtempSync(join(tmpdir(), "nyo-zip-profile-"));
 mkdirSync(profile, { recursive: true });
@@ -62,10 +65,12 @@ try {
   const drive = await context.newPage();
   await context.route("https://drive.google.com/**", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><title>Drive</title><body></body>" }));
   await drive.goto("https://drive.google.com/drive/folders/1AbCdEfGhIjKlMn");
-  await drive.locator("#nyodrivedown-button").waitFor({ timeout: 5000 }).then(
-    () => ok("Drive folder button is injected", true),
-    () => ok("Drive folder button is injected", false),
+  await drive.locator("#nyodrivedown-root").waitFor({ timeout: 5000 }).then(
+    () => ok("Drive folder panel is injected", true),
+    () => ok("Drive folder panel is injected", false),
   );
+  const mode = await sw.evaluate(async () => (await chrome.storage.local.get("settings")).settings?.mode ?? "cookie");
+  ok("the packaged extension starts in cookie mode", mode === "cookie");
   const menus = await sw.evaluate(() => chrome.permissions.getAll());
   console.log("granted permissions:", JSON.stringify(menus));
 } finally {
