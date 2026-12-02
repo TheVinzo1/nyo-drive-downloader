@@ -20,10 +20,10 @@ Automated checks first (2 minutes): in PowerShell in the project folder run `npm
 Prepare: in Drive create a folder `T1 five files` with 5 small files of different kinds (a photo, a PDF,
 a text file, a video of a few MB, a zip).
 
-1. Open the folder in Drive. The lime **Download folder (no zip)** button is at the bottom right.
-2. Click it. The side panel opens and scans.
-3. Expected: the panel shows `T1 five files`, 5 files, the total size matching what Drive shows.
-4. Click **Start**, then **Start download** in the confirmation.
+1. Open the folder in Drive. The NyoDriveDown panel is at the bottom right (status READY).
+2. Click **Scan folder**. Expected: status SCANNED.
+3. Expected: the panel shows `5 files found`, the breakdown line, and **Needs ... free** matching the size Drive shows.
+4. Click **Download selected (5)**. (Same thing in the side panel: **Start**, then **Start download**.)
 5. Expected: progress goes to 100 %, counters end at `5 Done`, `0 Failed`.
 6. Check `DL\T1 five files\`: 5 files, normal names, each opens, sizes equal the sizes in Drive.
    No `.zip` anywhere.
@@ -64,7 +64,7 @@ Prepare: folder `T3 docs` with one Google Doc, one Sheet, one Slides file and on
 Prepare: ask a friend (or use a second Google account) to share a folder with you, with "Viewer" access. It
 should contain a few files and one subfolder. If you can, also test a folder shared as "Anyone with the link".
 
-1. In Drive open **Shared with me**, open the shared folder and click the NyoDriveDown button.
+1. In Drive open **Shared with me**, open the shared folder and click **Scan folder** in the NyoDriveDown panel.
 2. Expected: scan works, the tree shows the shared content.
 3. Download it. Expected: files land in `DL\<shared folder name>\...`.
 4. If the owner disabled downloading for viewers on a file: it appears under **blocked by owner** in the
@@ -108,3 +108,16 @@ listed under **Failed**. Press **Retry failed** once the network is back.
   (no zip)" opens the panel and scans it.
 - [ ] **Cancel** stops everything; **New folder** returns to the start screen.
 - [ ] Settings survive closing and reopening Chrome.
+
+
+## Test 7 - The floating panel on Drive
+
+1. Open a folder with videos, images and a few other files. Press **Scan folder**.
+2. Expected: tabs `All (N)`, `Videos (n)` and so on. Click **Videos**: the headline says `n videos found`
+   and only videos are ticked. Open the file list (list icon in the panel header): untick one file.
+   The button count and the list footer (`x of N selected, 0 zip files`) follow.
+3. Press **Download selected**. Expected: `x / N files`, speed and time left, one download per file, no zips.
+4. Press **Pause**, then open the side panel with the icon in the panel header: it shows the same paused queue.
+   Press **Resume** in the side panel: the page panel goes back to DOWNLOADING.
+5. Press the minus icon: the panel shrinks to a pill showing `x / N files`. Click the pill to open it again.
+6. Drag the panel by its title to move it. Reload the page: the position and the collapsed state are kept.

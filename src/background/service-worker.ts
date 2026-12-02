@@ -29,6 +29,13 @@ chrome.runtime.onMessage.addListener((req: Request, sender, sendResponse) => {
       .catch((e) => sendResponse({ ok: false, error: String(e) }));
     return true;
   }
+  if (req.type === "open-side-panel") {
+    // Opens the side panel as it is, without handing it a folder to scan.
+    void openPanel(sender.tab?.id)
+      .then(() => sendResponse({ ok: true }))
+      .catch((e) => sendResponse({ ok: false, error: String(e) }));
+    return true;
+  }
   void handleMessage(req).then(sendResponse);
   return true;
 });

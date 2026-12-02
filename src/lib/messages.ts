@@ -1,4 +1,4 @@
-import type { QueueSnapshot, ScanProgress, ScanResult, Settings } from "./types";
+import type { ItemStatus, QueueSnapshot, ScanProgress, ScanResult, Settings } from "./types";
 
 export interface ScanStateInfo {
   status: "idle" | "scanning" | "done" | "error";
@@ -21,6 +21,8 @@ export type Request =
   | { type: "retry-failed" }
   | { type: "save-settings"; settings: Settings }
   | { type: "open-folder"; link: string }
+  | { type: "open-side-panel" }
+  | { type: "get-item-statuses" }
   | { type: "take-pending-link" }
   | { type: "clear-queue" }
   | { type: "get-report" };
@@ -36,7 +38,7 @@ export interface StateResponse {
 
 export type Response =
   | StateResponse
-  | { ok: true; result?: ScanResult | null; link?: string | null; csv?: string; queued?: number; skipped?: number }
+  | { ok: true; result?: ScanResult | null; link?: string | null; csv?: string; queued?: number; skipped?: number; statuses?: Record<string, ItemStatus> }
   | { ok: false; error: string };
 
 export function send<T extends Response = Response>(req: Request): Promise<T> {

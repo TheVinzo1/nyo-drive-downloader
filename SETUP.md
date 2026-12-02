@@ -133,9 +133,11 @@ NyoDriveDown saves into Chrome's normal download folder, using sub-folders that 
 
 ## Step 8 - First download
 
-1. Click the NyoDriveDown icon. A panel opens on the right side of Chrome.
-2. Paste a Google Drive folder link (or open a folder in Drive and click the lime **Download folder (no zip)**
-   button at the bottom right).
+1. Open a folder in Drive. A small dark NyoDriveDown panel floats at the bottom right. Press **Scan folder**,
+   pick what you want (the tabs **All**, **Videos**, **Images** choose a type in one click; the list icon opens
+   a file list with checkboxes), then press **Download selected**. Or click the NyoDriveDown toolbar icon to use
+   the full side panel and paste a folder link there. Both show the same scan and the same downloads.
+2. (Side panel route) Paste a Google Drive folder link.
 3. The first time, Google opens a sign-in window. Choose your account.
 4. Because the app is in Testing mode you will see **"Google hasn't verified this app"**. This is normal for
    your own project. Click **Advanced**, then **Go to NyoDriveDown (unsafe)**, then **Continue / Allow**.

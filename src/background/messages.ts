@@ -1,5 +1,6 @@
 import { buildCsv, type ReportRow } from "../lib/report";
 import type { Request, Response, StateResponse } from "../lib/messages";
+import type { ItemStatus } from "../lib/types";
 import { getQueue, maintain, startFromScan, clearQueue } from "./queue-runtime";
 import { cancelScan, getScanResult, getScanState, loadSettings, saveSettings, startScan } from "./scan-runner";
 
@@ -83,8 +84,14 @@ export async function handleMessage(req: Request): Promise<Response> {
         await chrome.storage.local.remove(PENDING_KEY);
         return { ok: true, link: (got[PENDING_KEY] as string | undefined) ?? null };
       }
+      case "get-item-statuses": {
+        const statuses: Record<string, ItemStatus> = {};
+        for (const item of (await getQueue()).getState().items) statuses[item.id] = item.status;
+        return { ok: true, statuses };
+      }
       case "open-folder":
-        return { ok: false, error: "open-folder is handled by the service worker listener" };
+      case "open-side-panel":
+        return { ok: false, error: `${req.type} is handled by the service worker listener` };
     }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };

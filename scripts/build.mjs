@@ -40,7 +40,6 @@ await build({
       lib: { entry: resolve(root, "src/content/content.ts"), formats: ["iife"], name: "NyoDriveDownContent", fileName: () => "content.js" },
     },
   });
-  cpSync(resolve(root, "src/content/content.css"), resolve(dist, "content.css"));
 }
 
 {
