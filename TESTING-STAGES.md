@@ -189,14 +189,21 @@ How to test:
 4. In the side panel and the floating panel: sizes show as `?`, progress counts files, Settings → Diagnostics
    shows PASS/FAIL per step.
 5. Sign out of Google and scan: the error offers Run diagnostics and Use API mode (both panels).
+6. With a `/drive/u/<n>/` link, the listing asks `embeddedfolderview?...&authuser=<n>` first; if that page has
+   no file list it also tries `/u/<n>/embeddedfolderview` before failing. A failure names, without file names,
+   what each page was (HTTP status, content type, size, a generic title, markers such as a sign-in link).
+7. Settings → Diagnostics → **Save listing page** (also under a "without a file list" scan error) saves
+   `nyodrivedown-listing-page-<time>.html`: the raw page(s) with scripts, cookies, e-mail addresses, tokens and
+   hidden form values removed. It still contains file names, and the panel says so.
 
 Automated checks (production build, real Google URLs resolved to a local HTTPS fake with
 `--host-resolver-rules`, a SameSite=Lax session cookie, third-party cookies blocked):
 
 ```bash
 npm run build
-node scripts/smoke/cookie-mode.mjs     # diagnostics, scan, queue, virus-scan page, quota, no access, pause/resume, re-run skip
-node scripts/smoke/cookie-panel.mjs    # side panel walkthrough, records a video (OUT=...) and screenshots (SHOTS=...)
+node scripts/smoke/cookie-mode.mjs     # diagnostics, scan, queue, virus-scan page, quota, no access, pause/resume, re-run skip,
+                                       # a folder only account /u/2/ sees (both link forms, /u/2/ fallback)
+node scripts/smoke/cookie-panel.mjs    # side panel walkthrough incl. Save listing page, records a video (OUT=...) and screenshots (SHOTS=...)
 node scripts/smoke/cookie-floating-panel.mjs  # floating panel on a Drive page: "?" sizes, download, the 100-item
                                               # and repeated-failure suggestions, signed out, Use API mode (video)
 ```

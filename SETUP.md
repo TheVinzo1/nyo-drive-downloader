@@ -90,6 +90,11 @@ It stops at the first step that fails and says what to do. **Copy report** copie
 file or folder names) that you can send to the developer. The same lines also appear in the extension's
 service-worker console, prefixed `[NyoDriveDown] diagnostics:`.
 
+**Save listing page** (optional, below the steps) saves the Drive folder page that cookie mode reads as an
+`.html` file in your Downloads folder. Cookies, e-mail addresses, tokens and scripts are removed and nothing is
+sent anywhere, but the file **does contain the names of the files and folders** in that folder. Send it to the
+developer only if you are fine with that; it shows exactly what Drive sent when listing fails.
+
 When a cookie-mode scan fails, or downloads pause because Google asked to sign in, the panel shows
 **Run diagnostics** and **Use API mode instead** buttons right there.
 
@@ -98,6 +103,7 @@ When a cookie-mode scan fails, or downloads pause because Google asked to sign i
 | What you see | What to do |
 | --- | --- |
 | "Google asked to sign in" | Open drive.google.com in this Chrome profile and sign in. With several accounts, use the folder address that contains `/u/<n>/` for the right account. Then press Scan again (or **Resume** if downloads paused). |
+| "Drive's folder page came back without a file list" | Open the folder in Drive with the same account: the address must have the same `/u/<n>/` as the link you scanned. If Drive opens it there, press **Save listing page** (Diagnostics, or right under the error) and send the file with the diagnostics report, or switch to API mode (below). |
 | "Drive changed its page, so cookie mode cannot read this folder. Switch to API mode in Settings." | Google changed the page cookie mode reads. Switch to API mode (below) and tell the developer, with the diagnostics report. |
 | "Folder not found, or the signed-in Google account cannot open it" | Open the link in a normal Drive tab. If Drive cannot open it either, ask the owner to share it with you. Check the `/u/<n>/` account. |
 | Diagnostics fail at "Site access for the extension" | `chrome://extensions` → NyoDriveDown → **Details** → **Site access**: allow the listed sites (or "On all sites"). |
