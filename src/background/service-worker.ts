@@ -1,18 +1,42 @@
-import type { QueueItem, ScanFile } from "../lib/types";
+import { handleMessage, setPendingLink } from "./messages";
+import { ALARM_NAME, ensureReady, getQueue, handleDownloadChanged, maintain } from "./queue-runtime";
+import { getScanResult, restoreScanState, scanLink } from "./scan-runner";
 import { getToken } from "./auth";
 import { startChromeDownload } from "./downloader";
-import { getScanResult, restoreScanState, scanLink } from "./scan-runner";
+import type { QueueItem, ScanFile } from "../lib/types";
+import type { Request } from "../lib/messages";
 
 void restoreScanState();
+void ensureReady();
 
-/** Stage 1 helper: in the service-worker console run `await nyo.scan("<folder link>")`. */
+chrome.runtime.onMessage.addListener((req: Request, sender, sendResponse) => {
+  if (req.type === "open-folder") {
+    const tabId = sender.tab?.id;
+    void (async () => {
+      await setPendingLink(req.link);
+      if (tabId !== undefined) await chrome.sidePanel.open({ tabId });
+      sendResponse({ ok: true });
+    })().catch((e) => sendResponse({ ok: false, error: String(e) }));
+    return true;
+  }
+  void handleMessage(req).then(sendResponse);
+  return true;
+});
+
+chrome.downloads.onChanged.addListener((delta) => void handleDownloadChanged(delta));
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === ALARM_NAME) void maintain();
+});
+
+/** Console helpers for testing stages from the service-worker DevTools console. */
 (globalThis as unknown as { nyo: unknown }).nyo = {
+  /** Stage 1: `await nyo.scan("<folder link>")` */
   async scan(link: string) {
     const r = await scanLink(link);
     console.table(r.files.slice(0, 50).map((f) => ({ path: f.path, size: f.size, kind: f.kind })));
     return { files: r.files.length, blocked: r.blocked.length, skipped: r.skipped.length };
   },
-  /** Stage 2 helper: `await nyo.downloadOne("b.jpg")` downloads one scanned file (match on path ending). */
+  /** Stage 2: `await nyo.downloadOne("Day 1/photo.jpg")` */
   async downloadOne(pathEnd: string) {
     const scan = await getScanResult();
     const f = scan?.files.find((x: ScanFile) => x.path.endsWith(pathEnd));
@@ -30,5 +54,19 @@ void restoreScanState();
       };
       chrome.downloads.onChanged.addListener(onChanged);
     });
+  },
+  /** Stage 3: queue controls: `await nyo.queue("start")`, "pause", "resume", "cancel", "retry-failed", "status". */
+  async queue(action: "start" | "pause" | "resume" | "cancel" | "retry-failed" | "status") {
+    if (action === "status") {
+      await maintain();
+      const s = (await getQueue()).snapshot();
+      return { ...s, active: s.active.map((i) => `${i.path} ${i.bytesReceived}/${i.size}`), failed: s.failed.map((i) => `${i.path}: ${i.error}`) };
+    }
+    if (action === "start") {
+      const scan = await getScanResult();
+      if (!scan) throw new Error("Run nyo.scan(...) first.");
+      return handleMessage({ type: "start", fileIds: scan.files.map((f) => f.id) });
+    }
+    return handleMessage({ type: action });
   },
 };

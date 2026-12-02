@@ -1,0 +1,92 @@
+import { buildCsv, type ReportRow } from "../lib/report";
+import type { Request, Response, StateResponse } from "../lib/messages";
+import { getQueue, maintain, startFromScan, clearQueue } from "./queue-runtime";
+import { cancelScan, getScanResult, getScanState, loadSettings, saveSettings, startScan } from "./scan-runner";
+
+const PENDING_KEY = "pendingLink";
+
+export async function setPendingLink(link: string): Promise<void> {
+  await chrome.storage.local.set({ [PENDING_KEY]: link });
+}
+
+async function state(): Promise<StateResponse> {
+  await maintain();
+  const q = await getQueue();
+  const items = q.getState().items;
+  const got = await chrome.storage.local.get(PENDING_KEY);
+  return {
+    ok: true,
+    scan: getScanState(),
+    queue: items.length > 0 ? q.snapshot() : null,
+    settings: await loadSettings(),
+    pendingLink: (got[PENDING_KEY] as string | undefined) ?? null,
+  };
+}
+
+async function report(): Promise<string> {
+  const q = await getQueue();
+  const scan = await getScanResult();
+  const rows: ReportRow[] = q.getState().items.map((i) => ({
+    path: i.path,
+    size: i.size,
+    status: i.status === "skipped" ? `skipped (${i.note ?? "skipped"})` : i.status,
+    error: i.error,
+  }));
+  for (const b of scan?.blocked ?? []) rows.push({ path: b.path, size: 0, status: "blocked by owner", error: b.reason });
+  for (const s of scan?.skipped ?? []) rows.push({ path: s.path, size: 0, status: "not downloaded", error: s.reason });
+  return buildCsv(rows);
+}
+
+export async function handleMessage(req: Request): Promise<Response> {
+  try {
+    switch (req.type) {
+      case "get-state":
+        return await state();
+      case "scan":
+        startScan(req.link);
+        return { ok: true };
+      case "cancel-scan":
+        cancelScan();
+        return { ok: true };
+      case "get-scan-result":
+        return { ok: true, result: await getScanResult() };
+      case "start": {
+        const scan = await getScanResult();
+        if (!scan) throw new Error("Scan a folder first.");
+        const r = await startFromScan(scan, req.fileIds, await loadSettings());
+        return { ok: true, queued: r.queued, skipped: r.skipped };
+      }
+      case "pause":
+        await (await getQueue()).pause();
+        return { ok: true };
+      case "resume":
+        await (await getQueue()).resume();
+        return { ok: true };
+      case "cancel":
+        await (await getQueue()).cancel();
+        return { ok: true };
+      case "retry-failed":
+        await (await getQueue()).retryFailed();
+        return { ok: true };
+      case "clear-queue":
+        await clearQueue();
+        return { ok: true };
+      case "save-settings": {
+        const saved = await saveSettings(req.settings);
+        (await getQueue()).setParallel(saved.parallel);
+        return { ok: true };
+      }
+      case "get-report":
+        return { ok: true, csv: await report() };
+      case "take-pending-link": {
+        const got = await chrome.storage.local.get(PENDING_KEY);
+        await chrome.storage.local.remove(PENDING_KEY);
+        return { ok: true, link: (got[PENDING_KEY] as string | undefined) ?? null };
+      }
+      case "open-folder":
+        return { ok: false, error: "open-folder is handled by the service worker listener" };
+    }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}

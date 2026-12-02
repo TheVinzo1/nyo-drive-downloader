@@ -48,3 +48,22 @@ How to test:
    and it opens normally (not a zip, not renamed).
 6. Run the same command again: Chrome saves `photo (1).jpg` (conflictAction "uniquify").
 7. Try a big file (a few GB): it streams to disk and does not load into memory.
+
+## Stage 3 - Queue and progress
+
+What exists: a persistent download queue (3 parallel by default), progress from `chrome.downloads`,
+Pause / Resume / Cancel / Retry failed, retries with a new token, Drive quota detection.
+Still driven from the console; the side panel comes in stage 4.
+
+How to test (service worker console, after `await nyo.scan("<folder link>")`):
+
+1. `await nyo.queue("start")` -> `{ ok: true, queued: N, skipped: 0 }`. Files start downloading, 3 at a time.
+2. `await nyo.queue("status")` shows counts, speed, ETA and the active files. Run it a few times.
+3. `await nyo.queue("pause")`: running downloads pause and no new file starts. `status` shows `runState: "paused"`.
+4. `await nyo.queue("resume")`: they continue.
+5. Switch Wi-Fi off for ~20 seconds and on again: affected files are retried (status text says
+   `retrying (1/3)`), each with a new token, and finish.
+6. `await nyo.queue("cancel")`: everything stops; `counts.cancelled` shows the rest.
+7. Failed files: `await nyo.queue("retry-failed")` puts them back.
+8. Close the browser while a batch runs, open it again, wait up to 30 seconds: the queue carries on
+   (open the service worker console and run `await nyo.queue("status")`).

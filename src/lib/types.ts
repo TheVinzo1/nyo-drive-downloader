@@ -135,6 +135,6 @@ export interface QueueSnapshot {
   speedBps: number;
   etaSeconds: number | null;
   active: QueueItem[];
+  /** Failed files and files that hit the Drive download quota (capped). */
   failed: QueueItem[];
-  items: QueueItem[];
 }

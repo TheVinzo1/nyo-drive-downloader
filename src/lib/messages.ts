@@ -22,18 +22,21 @@ export type Request =
   | { type: "save-settings"; settings: Settings }
   | { type: "open-folder"; link: string }
   | { type: "take-pending-link" }
-  | { type: "clear-queue" };
+  | { type: "clear-queue" }
+  | { type: "get-report" };
 
 export interface StateResponse {
   ok: true;
   scan: ScanStateInfo;
   queue: QueueSnapshot | null;
   settings: Settings;
+  /** A folder link sent from the Drive page button or right-click menu, waiting for the side panel. */
+  pendingLink: string | null;
 }
 
 export type Response =
   | StateResponse
-  | { ok: true; result?: ScanResult | null; link?: string | null }
+  | { ok: true; result?: ScanResult | null; link?: string | null; csv?: string; queued?: number; skipped?: number }
   | { ok: false; error: string };
 
 export function send<T extends Response = Response>(req: Request): Promise<T> {
