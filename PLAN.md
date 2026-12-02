@@ -50,8 +50,8 @@ nyo-drive-downloader/
       queue-runtime.ts       Binds the queue to chrome.downloads / chrome.storage
       messages.ts            Message handlers (scan, start, pause, ...)
     content/
-      content.ts             Drive page button (watches SPA URL changes)
-      content.css
+      content.ts             Mounts the floating panel on folder pages (watches SPA URL changes)
+      panel.ts  panel-model.ts  panel.css   Shadow DOM panel, its logic (tabs, selection, status), its styles
     sidepanel/
       index.html  main.ts  dom.ts  style.css
     lib/

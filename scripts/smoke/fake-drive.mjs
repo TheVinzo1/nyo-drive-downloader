@@ -7,9 +7,18 @@ const bytes = (n, seed) => Buffer.from(Array.from({ length: n }, (_, i) => (i * 
 const f = (id, name, size, extra = {}) => ({ id, name, mimeType: "application/octet-stream", size: String(size), ...extra });
 const dir = (id, name) => ({ id, name, mimeType: FOLDER });
 
+const MB = 1024 * 1024;
+const video = (id, name, mb, slow = false) => f(id, name, Math.round(mb * MB), { mimeType: "video/mp4", slow });
+const photo = (id, name, kb) => f(id, name, kb * 1024, { mimeType: "image/jpeg" });
+
 export const TREE = {
   root: dir("root", "Test Folder"),
+  media: dir("media", "Summer Trip 2026"),
   children: {
+    media: [dir("m-d1", "Day 1"), dir("m-d2", "Day 2"), dir("m-d3", "Day 3"), f("m-pdf", "Packing list.pdf", 90 * 1024, { mimeType: "application/pdf" })],
+    "m-d1": [video("m-v1", "Harbour walk.mp4", 6, true), video("m-v2", "Sunset.mp4", 5, true), photo("m-p1", "Harbour.jpg", 800), photo("m-p2", "Sunset.jpg", 650)],
+    "m-d2": [video("m-v3", "Boat trip.mp4", 7, true), video("m-v4", "Market.mp4", 3), f("m-a1", "Ambience.mp3", 2 * MB, { mimeType: "audio/mpeg" })],
+    "m-d3": [video("m-v5", "Hike.mp4", 4, true), video("m-v6", "Summit.mp4", 8, true), photo("m-p3", "Summit.jpg", 900)],
     root: [
       f("f-a", "a.txt", 2000, { mimeType: "text/plain" }),
       f("f-b", "b.jpg", 3000, { mimeType: "image/jpeg" }),
@@ -32,6 +41,7 @@ function allFiles() {
   const out = new Map();
   for (const list of Object.values(TREE.children)) for (const x of list) out.set(x.id, x);
   out.set("root", TREE.root);
+  out.set("media", TREE.media);
   return out;
 }
 
@@ -79,10 +89,11 @@ export function startFakeDrive(port = 8787) {
     const size = Number(file.size);
     const body = bytes(Math.min(size, 64 * 1024), file.id.length);
     res.writeHead(200, { "content-type": file.mimeType, "content-length": size, "content-disposition": "attachment" });
-    if (file.id === "f-big") {
+    if (file.id === "f-big" || file.slow) {
       let sent = 0;
-      const chunk = bytes(512 * 1024, 7);
+      const chunk = bytes((file.slow ? 64 : 512) * 1024, 7);
       const timer = setInterval(() => {
+        if (res.writableNeedDrain) return; // the client is paused: do not pile data up in memory
         if (sent >= size) { clearInterval(timer); return res.end(); }
         const part = chunk.subarray(0, Math.min(chunk.length, size - sent));
         sent += part.length;

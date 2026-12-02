@@ -91,22 +91,31 @@ How to test:
 Automated check: `npm run build:e2e && node scripts/smoke/stage4-panel.mjs` drives the panel in a real
 Chromium against a fake Drive server and saves screenshots to `/tmp/nyo-shots`.
 
-## Stage 5 - Button on the Drive page and right-click menu
+## Stage 5 - Drive page panel entry and right-click menu
 
-What exists: a lime "Download folder (no zip)" button at the bottom right of every Drive folder page, and a
-right-click menu entry "Download folder with NyoDriveDown (no zip)" on folder links.
+What exists: the NyoDriveDown panel on every Drive folder page (see Stage 8), and a right-click menu entry
+"Download folder with NyoDriveDown (no zip)" on folder links.
 
 How to test:
 
-1. Open `https://drive.google.com/drive/my-drive`: no button (you are not inside a folder).
-2. Open any folder: the button appears. Click into another folder, then back out to My Drive: the button
+1. Open `https://drive.google.com/drive/my-drive`: no panel (you are not inside a folder).
+2. Open any folder: the panel appears. Click into another folder, then back out to My Drive: the panel
    follows (it shows only inside folders, also with `/drive/u/1/folders/...` account paths).
-3. Click the button: the side panel opens and starts scanning that folder (a shared folder's `resourcekey`
-   is included automatically).
-4. Right-click a folder link (for example in an email or a Doc) and choose the NyoDriveDown entry, or
-   right-click on the page of an open folder: the panel opens and scans.
+3. Right-click a folder link (for example in an email or a Doc) and choose the NyoDriveDown entry, or
+   right-click on the page of an open folder: the side panel opens and scans.
 
 Automated check: `npm run build:e2e && NYO_E2E=1 node scripts/smoke/stage5-button.mjs`.
+
+## Stage 8 - Floating panel on the Drive page
+
+What exists: a collapsible dark panel (Shadow DOM, so Drive's CSS cannot reach it) with Scan folder, type tabs,
+a checklist window, Download selected, `x / N files` progress with speed and ETA, Pause/Resume/Cancel and a
+link that opens the side panel. It talks to the same background queue as the side panel, so both stay in sync.
+
+How to test: follow Test 7 in `TEST-PLAN.md`.
+
+Automated check: `npm run build:e2e && NYO_E2E=1 node scripts/smoke/stage8-floating-panel.mjs`
+(needs a display; on a server use `xvfb-run -a`). Logic is covered by `tests/panel-model.test.ts`.
 
 ## Stage 6 - Settings
 
