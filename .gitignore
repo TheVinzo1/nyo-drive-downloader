@@ -4,3 +4,4 @@ dist-e2e/
 *.pem
 *.log
 .DS_Store
+release/
