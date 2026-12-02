@@ -1,7 +1,8 @@
 import { formatBytes } from "../lib/format";
 import { parseFolderLink } from "../lib/folder-link";
 import type { Request, Response, ScanStateInfo, StateResponse } from "../lib/messages";
-import type { ItemStatus, QueueSnapshot, ScanFile, ScanResult } from "../lib/types";
+import { SWITCHED_TO_API } from "../lib/fallback";
+import type { ItemStatus, QueueSnapshot, ScanFile, ScanResult, Settings } from "../lib/types";
 import { h, svg } from "../sidepanel/dom";
 import css from "./panel.css?inline";
 import {
@@ -60,6 +61,7 @@ export function createPanel(): Panel {
   // ---------------------------------------------------------------- state
   let scan: ScanStateInfo = { status: "idle" };
   let queue: QueueSnapshot | null = null;
+  let settings: Settings | null = null;
   let result: ScanResult | null = null;
   let loadedScanAt: number | undefined;
   let statuses: Record<string, ItemStatus> = {};
@@ -73,7 +75,7 @@ export function createPanel(): Panel {
   let mounted = false;
   let timer: number | undefined;
   let busy = false;
-  let selectionSummary = { count: 0, bytes: 0 };
+  let selectionSummary = { count: 0, bytes: 0, unknown: 0 };
   let summaryKey: unknown[] = [];
   let lastRows: ScanFile[] = [];
   let rowsKey: unknown[] = [];
@@ -254,9 +256,16 @@ export function createPanel(): Panel {
     void tick();
   }
 
-  async function openSidePanel(): Promise<void> {
-    const r = await call({ type: "open-side-panel" });
+  async function openSidePanel(diagnose?: string): Promise<void> {
+    const r = await call(diagnose ? { type: "open-side-panel", diagnose } : { type: "open-side-panel" });
     if (r && !r.ok) say("Could not open it. Click the NyoDriveDown icon in the toolbar.", true);
+  }
+
+  async function useApiMode(): Promise<void> {
+    if (!settings) return;
+    const r = await call({ type: "save-settings", settings: { ...settings, mode: "api" } });
+    if (r && !r.ok) say(r.error, true);
+    else say(SWITCHED_TO_API, false, 12000);
   }
 
   function onLeft(): void {
@@ -303,11 +312,11 @@ export function createPanel(): Panel {
   }
 
   // ---------------------------------------------------------------- render
-  function selectionNow(): { count: number; bytes: number } {
+  function selectionNow(): { count: number; bytes: number; unknown: number } {
     const key = [result, selected];
     if (key.some((v, i) => v !== summaryKey[i])) {
       summaryKey = key;
-      selectionSummary = result ? summarizeSelection(result.files, selected) : { count: 0, bytes: 0 };
+      selectionSummary = result ? summarizeSelection(result.files, selected) : { count: 0, bytes: 0, unknown: 0 };
     }
     return selectionSummary;
   }
@@ -322,7 +331,7 @@ export function createPanel(): Panel {
     view = derivePanelView({
       scan,
       queue,
-      result: result ? { rootId: result.root.id, rootName: result.root.name } : null,
+      result: result ? { rootId: result.root.id, rootName: result.root.name, suspectTruncated: result.suspectTruncated } : null,
       pageFolderId: pageId,
       selection: selectionNow(),
     });
@@ -427,6 +436,16 @@ export function createPanel(): Panel {
       const extra = [result.blocked.length && `${result.blocked.length.toLocaleString()} blocked by owner`, result.skipped.length && `${result.skipped.length.toLocaleString()} Google Docs skipped`].filter(Boolean);
       if (extra.length > 0) parts.push(document.createTextNode(`Not included: ${extra.join(", ")}.`));
     }
+    // Suggestions to switch connection mode stay until they no longer apply; never switch silently.
+    const fb = view.fallback;
+    if (fb && !notice) {
+      bad = true;
+      parts.push(h("span", { class: "fallback", "data-fallback": fb.kind }, fb.text));
+      const actions = h("span", { class: "fallback-actions" });
+      if (fb.diagnose) actions.append(h("button", { class: "link", type: "button", onclick: () => void openSidePanel(location.href) }, "Run diagnostics"));
+      actions.append(h("button", { class: "link", type: "button", onclick: () => void useApiMode() }, "Use API mode"));
+      parts.push(actions);
+    }
     els.notice.classList.toggle("hidden", parts.length === 0);
     els.notice.classList.toggle("bad", bad);
     els.notice.replaceChildren(...parts);
@@ -471,7 +490,7 @@ export function createPanel(): Panel {
     els.allBox.indeterminate = shownSelected > 0 && shownSelected < lastRows.length;
     els.allText.textContent = query || tab !== "all" ? `Select all shown (${lastRows.length.toLocaleString()})` : "Select all";
     els.listFoot.textContent =
-      mode === "run" ? listFooter({ mode: "run", done: view.done, total: view.total }) : listFooter({ mode: "select", selected: selectionSummary.count, total: own?.files.length ?? 0 });
+      mode === "run" ? listFooter({ mode: "run", done: view.done, total: view.total }) : listFooter({ mode: "select", selected: own ? selectionSummary.count : 0, total: own?.files.length ?? 0 });
     els.spacer.style.height = `${lastRows.length * ROW_HEIGHT}px`;
     els.empty.classList.toggle("hidden", lastRows.length > 0);
     els.empty.textContent = own ? "No files match." : "Scan this folder to see its files.";
@@ -497,7 +516,7 @@ export function createPanel(): Panel {
         const top = `${(start + i) * ROW_HEIGHT}px`;
         const parent = f.treePath.slice(0, -1).join("/");
         const label = h("span", { class: "name", title: f.path }, f.name);
-        const size = h("span", { class: "size num" }, formatBytes(f.size));
+        const size = h("span", { class: "size num", title: f.sizeUnknown ? "Size not known until the download starts (cookie mode)" : undefined }, f.sizeUnknown ? "?" : formatBytes(f.size));
         if (mode === "select") {
           const box = h("input", { type: "checkbox", "data-id": f.id, checked: selected.has(f.id), "aria-label": `Select ${f.name}` });
           return h("label", { class: "item", style: `top:${top}`, title: parent ? `${parent}/${f.name}` : f.name }, box, label, size);
@@ -520,6 +539,7 @@ export function createPanel(): Panel {
       if (!r || !r.ok) return;
       scan = r.scan;
       queue = r.queue;
+      settings = r.settings;
       if (r.scan.status === "done" && r.scan.scannedAt !== loadedScanAt) {
         const got = await call({ type: "get-scan-result" });
         if (got?.ok && "result" in got && got.result) {
