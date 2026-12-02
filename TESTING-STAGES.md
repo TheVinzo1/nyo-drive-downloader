@@ -1,7 +1,11 @@
 # NyoDriveDown - how to test each build stage
 
 Each stage was committed on its own, so you can check out a stage's commit and test it.
-For first-time setup (Google Cloud, loading the extension) see `SETUP.md`.
+For first-time setup (loading the extension, optional Google Cloud) see `SETUP.md`.
+
+Stages 1 to 7 were built in API mode. Since v0.2 the default is cookie mode (stage 8), so to repeat those
+stages exactly, first switch to API mode in the service worker console: `await nyo.setMode("api")`
+(back with `await nyo.setMode("cookie")`). The console helpers below work in both modes.
 
 Automated checks that apply to every stage:
 
@@ -144,17 +148,47 @@ What exists and where it is checked:
 
 | Case | Behaviour | Checked by |
 | --- | --- | --- |
-| File the owner blocked from downloading | Listed under "blocked by owner", never attempted | scanner test, stage 4 script |
+| File the owner blocked from downloading | API mode: listed under "blocked by owner", never attempted. Cookie mode cannot see this before downloading: the file fails with "No access, or the owner turned off downloads" and nothing is saved | scanner test, stage 4 script, cookie-mode script |
 | Shortcuts | Resolved to the target once, loops are cut | scanner test |
 | Duplicate names in one folder | Second file becomes `name (2).ext` | sanitize/scanner tests, stage 6 script |
 | Illegal characters, very long paths | Cleaned / shortened (extension kept, 240 chars max) | sanitize tests |
-| Google Docs bigger than 10 MB | Reported as "too large to export", others go on | queue test |
+| Google Docs bigger than 10 MB | API mode: reported as "too large to export", others go on. Cookie mode exports through docs.google.com, which has no documented 10 MB limit | queue test |
+| Web page instead of the file (cookie mode) | Detected when the download completes, deleted, classified (virus-scan → retry with "Download anyway" link, sign-in → queue pauses, quota, no access) | queue tests, cookie-mode script |
+| Unknown sizes (cookie mode) | Shown as `?`, min-size filter keeps them, progress counts files, size filled from Chrome | tree/queue tests, cookie-panel script |
 | Daily download quota | Marked "quota", panel explains to wait and press Retry failed | queue test, stage 3 script |
 | Network drops | Retried 3 times with growing delay and a fresh token | queue tests, stage 3 script |
 | Token expires mid batch | New token on every file start, forced refresh after a 401 | queue test |
 | Disk full | Whole queue pauses with a message, Resume continues | queue test |
 | Chrome or the service worker restarts | Queue is restored and matched against `chrome.downloads` | queue reconcile tests |
-| Re-running a folder | Files already on disk with the same size are skipped | already-downloaded tests, stage 6 script |
+| Re-running a folder | Files already on disk with the same size are skipped (cookie mode: same name and folder) | already-downloaded tests, stage 6 and cookie-mode scripts |
 | Huge folders (100k files) | Scanner pages 1000 at a time, queue keeps a cursor instead of rescanning | scanner/queue tests |
 
 How to test by hand: follow `TEST-PLAN.md`.
+
+## Stage 8 - Cookie mode (default) and diagnostics
+
+What exists: no-setup cookie mode (scan through `embeddedfolderview`, downloads through
+`drive.usercontent.google.com` with Chrome's own cookies), API mode as a backup under Settings → Connection,
+a Diagnostics section in Settings, and "Run diagnostics" / "Use API mode instead" buttons when cookie mode fails.
+
+How to test:
+
+1. Be signed in to drive.google.com in the Chrome profile. Reload the extension.
+2. Service worker console: `await nyo.diagnose("<folder link>", true)` prints the step-by-step report
+   (the `true` also tries one real Chrome download and deletes it again).
+3. `await nyo.scan("<folder link>")`: sizes are `0` with `sizeUnknown: true` in cookie mode; then
+   `await nyo.queue("start")` and `await nyo.queue("status")` as in stage 3.
+4. In the panel: sizes show as `?`, progress counts files, Settings → Diagnostics shows PASS/FAIL per step.
+5. Sign out of Google and scan: the error offers Run diagnostics and Use API mode instead.
+
+Automated checks (production build, real Google URLs resolved to a local HTTPS fake with
+`--host-resolver-rules`, a SameSite=Lax session cookie, third-party cookies blocked):
+
+```bash
+npm run build
+node scripts/smoke/cookie-mode.mjs     # diagnostics, scan, queue, virus-scan page, quota, no access, pause/resume, re-run skip
+node scripts/smoke/cookie-panel.mjs    # side panel walkthrough, records a video (OUT=...) and screenshots (SHOTS=...)
+```
+
+What these cannot prove: how real Google answers (folder size limits, shared drives, quota pages,
+multi-account). Those are the "real-Google unknown" tests in `TEST-PLAN.md`.

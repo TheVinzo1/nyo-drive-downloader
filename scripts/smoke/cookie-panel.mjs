@@ -34,13 +34,22 @@ page.on("pageerror", (e) => errors.push(String(e)));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 await page.setViewportSize({ width: W, height: H });
 const pause = (ms) => page.waitForTimeout(ms);
+// The panel re-renders from its once-a-second state poll, so a located button can be replaced mid-click.
 const click = async (loc) => {
-  await loc.scrollIntoViewIfNeeded();
-  const b = await loc.boundingBox();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
-  await pause(250);
-  await page.mouse.down();
-  await page.mouse.up();
+  for (let i = 0; ; i++) {
+    try {
+      await loc.scrollIntoViewIfNeeded({ timeout: 3000 });
+      const b = await loc.boundingBox();
+      if (!b) throw new Error("not attached");
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
+      await pause(250);
+      await loc.click({ timeout: 3000 });
+      break;
+    } catch (e) {
+      if (i >= 4 || !/not attached|detached|Timeout/i.test(String(e))) throw e;
+      await pause(300);
+    }
+  }
   await pause(500);
 };
 
