@@ -9,7 +9,7 @@
 //    an Authorization header. A second run skips everything already downloaded.
 // Exits with code 1 if any check fails.
 import { launch } from "./launch.mjs";
-import { startFakeGoogle, ROOT_ID, BIG } from "./fake-google.mjs";
+import { startFakeGoogle, ROOT_ID, BIG, CAP_ID, FAIL_ID } from "./fake-google.mjs";
 import { existsSync, mkdtempSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -147,7 +147,24 @@ const fake = startFakeGoogle();
   const s2 = await sw.evaluate(() => globalThis.nyo.queue("status"));
   console.log("    start:", JSON.stringify(again).slice(0, 200), "counts:", JSON.stringify(s2.counts));
   check((s2.counts?.skipped ?? 0) >= Object.keys(expect).length + 2, "second run skips already downloaded files", `skipped ${s2.counts?.skipped}`);
+  check(!s.repeatedFailure, "two different failures do not count as a repeated failure");
   await sw.evaluate(() => globalThis.nyo.queue("cancel")).catch(() => {});
+
+  console.log("\n== suggestions to use API mode ==");
+  await sw.evaluate((l) => globalThis.nyo.scan(l), `https://drive.google.com/drive/folders/${CAP_ID}`);
+  const cap = await sw.evaluate(async () => (await chrome.storage.local.get("scan:result"))["scan:result"]);
+  check(cap.files.length === 100 && cap.suspectTruncated?.[0]?.count === 100, "a folder listing exactly 100 items is flagged as possibly truncated", JSON.stringify(cap.suspectTruncated));
+  check(cap.root.source === "cookie" && (await sw.evaluate(() => chrome.storage.local.get("settings").then((g) => g.settings?.mode ?? "cookie"))) === "cookie", "flagging does not switch the mode");
+  await sw.evaluate((l) => globalThis.nyo.scan(l), `https://drive.google.com/drive/folders/${FAIL_ID}`);
+  const failScan = await sw.evaluate(async () => (await chrome.storage.local.get("scan:result"))["scan:result"]);
+  check(!failScan.suspectTruncated, "a normal folder is not flagged");
+  await sw.evaluate(() => globalThis.nyo.queue("start"));
+  let f;
+  for (const t0 = Date.now(); Date.now() - t0 < 30_000; await sleep(500)) {
+    f = await sw.evaluate(() => globalThis.nyo.queue("status"));
+    if (f.runState === "idle" && f.counts.pending + f.counts.active === 0) break;
+  }
+  check(f.repeatedFailure?.count === 3 && /No access/.test(f.repeatedFailure?.message ?? ""), "three identical no-access failures are reported as a repeated failure", JSON.stringify(f.repeatedFailure));
   await close();
 }
 

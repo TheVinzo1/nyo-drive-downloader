@@ -23,6 +23,10 @@ const file = (id, name, size, mime, extra = {}) => ({ id, name, size, mime, ...e
 const folder = (id, name, extra = {}) => ({ id, name, mime: FOLDER, ...extra });
 
 export const ROOT_ID = "rootFolder01";
+/** Exactly 100 children: what a truncated embeddedfolderview page would look like. */
+export const CAP_ID = "capFolder001";
+/** Three files that all fail the same way (no access), plus one that works. */
+export const FAIL_ID = "failFolder01";
 export const BIG = 12 * 1024 * 1024;
 
 export const TREE = {
@@ -45,6 +49,14 @@ export const TREE = {
   },
   folderSub001: { title: "Sub", entries: [file("fileDtxt0001", "d.txt", 1500, "text/plain"), folder("folderNest01", "Nested")] },
   folderNest01: { title: "Nested", entries: [file("fileEbin0001", "e.bin", 2500, "application/octet-stream")] },
+  [CAP_ID]: { title: "Big Album", entries: Array.from({ length: 100 }, (_, i) => file(`capFile${String(i).padStart(5, "0")}`, `photo-${String(i + 1).padStart(3, "0")}.jpg`, 64, "image/jpeg")) },
+  [FAIL_ID]: {
+    title: "Locked Set",
+    entries: [
+      ...[1, 2, 3].map((n) => file(`failLock000${n}`, `locked-${n}.pdf`, 100, "application/pdf", { locked: true })),
+      file("failOkay0001", "readme.txt", 50, "text/plain"),
+    ],
+  },
   folderRkey01: { title: "Old share", resourceKey: "0-folderRK", entries: [file("fileRkey0001", "r.txt", 700, "text/plain", { resourceKey: "0-fileRK" })] },
 };
 
@@ -68,6 +80,10 @@ function entryHtml(e) {
       : `<img src="https://drive-thirdparty.googleusercontent.com/16/type/${e.mime}" alt="">`;
   return `<div class="flip-entry" id="entry-${e.id}" tabindex="0" role="link"><div class="flip-entry-info"><a href="${href}" target="_blank"><div class="flip-entry-visual"><div class="flip-entry-visual-card"><div class="flip-entry-icon">${icon}</div></div></div><div class="flip-entry-list-icon">${icon}</div><div class="flip-entry-title">${esc(e.name)}</div></a></div><div class="flip-entry-last-modified"><div>12/1/26</div></div></div>`;
 }
+
+// A stand-in for drive.google.com/drive/folders/<id>, so the content script (floating panel) runs.
+const drivePage = (title) =>
+  `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)} - Google Drive</title><style>body{margin:0;font:14px Arial,sans-serif}header{height:64px;border-bottom:1px solid #dadce0;display:flex;align-items:center;padding:0 24px;font-size:22px;color:#5f6368}main{padding:24px}.grid{display:grid;grid-template-columns:repeat(auto-fill,200px);gap:16px}.card{height:140px;border:1px solid #dadce0;border-radius:8px;background:#f1f3f4}</style></head><body><header>Drive</header><main><p>My Drive &gt; ${esc(title)}</p><div class="grid">${'<div class="card"></div>'.repeat(10)}</div></main></body></html>`;
 
 const folderPage = (f) =>
   `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(f.title)}</title></head><body><div id="folder-view"><div class="flip-entries" role="list">${f.entries.map(entryHtml).join("")}</div></div></body></html>`;
@@ -135,10 +151,13 @@ export function startFakeGoogle({ port = 8443, privateRoot = true } = {}) {
       pump();
     };
 
+    if (url.pathname === "/favicon.ico") return res.writeHead(204).end();
     if (host === "accounts.google.com") return html(200, "<html><head><title>Sign in - Google Accounts</title></head><body>Sign in</body></html>");
 
     if (host === "drive.google.com") {
       if (/^\/drive(\/u\/\d+)?\/my-drive$/.test(url.pathname)) return signedIn ? html(200, "<html><head><title>My Drive - Google Drive</title></head><body>drive</body></html>") : toSignIn();
+      const page = url.pathname.match(/^\/drive(?:\/u\/\d+)?\/folders\/([^/]+)$/);
+      if (page) return html(200, drivePage(TREE[page[1]]?.title ?? "Folder"));
       if (url.pathname === "/embeddedfolderview") {
         const id = url.searchParams.get("id");
         const f = TREE[id];
