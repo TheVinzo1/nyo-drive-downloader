@@ -90,3 +90,20 @@ How to test:
 
 Automated check: `npm run build:e2e && node scripts/smoke/stage4-panel.mjs` drives the panel in a real
 Chromium against a fake Drive server and saves screenshots to `/tmp/nyo-shots`.
+
+## Stage 5 - Button on the Drive page and right-click menu
+
+What exists: a lime "Download folder (no zip)" button at the bottom right of every Drive folder page, and a
+right-click menu entry "Download folder with NyoDriveDown (no zip)" on folder links.
+
+How to test:
+
+1. Open `https://drive.google.com/drive/my-drive`: no button (you are not inside a folder).
+2. Open any folder: the button appears. Click into another folder, then back out to My Drive: the button
+   follows (it shows only inside folders, also with `/drive/u/1/folders/...` account paths).
+3. Click the button: the side panel opens and starts scanning that folder (a shared folder's `resourcekey`
+   is included automatically).
+4. Right-click a folder link (for example in an email or a Doc) and choose the NyoDriveDown entry, or
+   right-click on the page of an open folder: the panel opens and scans.
+
+Automated check: `npm run build:e2e && NYO_E2E=1 node scripts/smoke/stage5-button.mjs`.

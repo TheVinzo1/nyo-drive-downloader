@@ -10,11 +10,20 @@ void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((
 void restoreScanState();
 void ensureReady();
 
+function openPanel(tabId: number | undefined): Promise<void> {
+  if (tabId === undefined) return Promise.resolve();
+  try {
+    return chrome.sidePanel.open({ tabId });
+  } catch (e) {
+    return Promise.reject(e);
+  }
+}
+
 chrome.runtime.onMessage.addListener((req: Request, sender, sendResponse) => {
   if (req.type === "open-folder") {
     const tabId = sender.tab?.id;
     // sidePanel.open needs the user gesture, so it must be called before any await.
-    const opened = tabId !== undefined ? chrome.sidePanel.open({ tabId }) : Promise.resolve();
+    const opened = openPanel(tabId);
     void Promise.all([opened, setPendingLink(req.link)])
       .then(() => sendResponse({ ok: true }))
       .catch((e) => sendResponse({ ok: false, error: String(e) }));
@@ -22,6 +31,34 @@ chrome.runtime.onMessage.addListener((req: Request, sender, sendResponse) => {
   }
   void handleMessage(req).then(sendResponse);
   return true;
+});
+
+const MENU_LINK = "nyo-link";
+const MENU_PAGE = "nyo-page";
+const FOLDER_PATTERNS = ["https://drive.google.com/drive/folders/*", "https://drive.google.com/drive/u/*/folders/*"];
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: MENU_LINK,
+      title: "Download folder with NyoDriveDown (no zip)",
+      contexts: ["link"],
+      targetUrlPatterns: FOLDER_PATTERNS,
+    });
+    chrome.contextMenus.create({
+      id: MENU_PAGE,
+      title: "Download this folder with NyoDriveDown (no zip)",
+      contexts: ["page"],
+      documentUrlPatterns: FOLDER_PATTERNS,
+    });
+  });
+});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  const link = info.menuItemId === MENU_LINK ? info.linkUrl : info.pageUrl;
+  if (!link) return;
+  const opened = openPanel(tab?.id);
+  void Promise.all([opened, setPendingLink(link)]).catch((e) => console.warn("[NyoDriveDown] could not open the panel", e));
 });
 
 chrome.downloads.onChanged.addListener((delta) => void handleDownloadChanged(delta));

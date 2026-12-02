@@ -2,7 +2,7 @@
 // the service worker (ES module), the content script (single classic script) and
 // the side panel (HTML page) differently.
 import { build } from "vite";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,7 +29,7 @@ await build({
   },
 });
 
-if (existsSync(resolve(root, "src/content/content.ts"))) {
+{
   await build({
     ...common,
     build: {
@@ -43,7 +43,7 @@ if (existsSync(resolve(root, "src/content/content.ts"))) {
   cpSync(resolve(root, "src/content/content.css"), resolve(dist, "content.css"));
 }
 
-if (existsSync(resolve(root, "src/sidepanel/index.html"))) {
+{
   await build({
     ...common,
     root: resolve(root, "src/sidepanel"),
@@ -60,9 +60,6 @@ if (existsSync(resolve(root, "src/sidepanel/index.html"))) {
 
 cpSync(resolve(root, "public/icons"), resolve(dist, "icons"), { recursive: true });
 
-// Drop manifest entries for parts that do not exist yet (early build stages).
 const manifest = JSON.parse(readFileSync(resolve(root, "manifest.json"), "utf8"));
-if (!existsSync(resolve(dist, "content.js"))) delete manifest.content_scripts;
-if (!existsSync(resolve(dist, "sidepanel/index.html"))) delete manifest.side_panel;
 writeFileSync(resolve(dist, "manifest.json"), JSON.stringify(manifest, null, 2));
 console.log(`Built NyoDriveDown into ${e2e ? "dist-e2e" : "dist"}/`);
