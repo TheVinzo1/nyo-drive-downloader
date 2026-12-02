@@ -52,6 +52,11 @@ describe("buildLocalPath", () => {
     expect(buildLocalPath(["R", "S", "f.mp4"])).toBe("R/S/f.mp4");
   });
 
+  it("keeps the whole path under 240 characters, leaving room for Windows' 260 limit", () => {
+    expect(MAX_RELATIVE_PATH).toBe(240);
+    expect(buildLocalPath(["Root", "d".repeat(100), "e".repeat(300) + ".pdf"]).length).toBeLessThanOrEqual(240);
+  });
+
   it("shortens long paths under the limit and keeps the extension", () => {
     const long = "x".repeat(200) + ".mp4";
     const p = buildLocalPath(["Root", "d".repeat(120), long]);

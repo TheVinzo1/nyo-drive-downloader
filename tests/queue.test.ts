@@ -337,6 +337,20 @@ describe("Drive error reasons", () => {
   });
 });
 
+describe("big batches", () => {
+  it("handles 100,000 files without slowing down per file", async () => {
+    const t = setup();
+    const items = Array.from({ length: 100_000 }, (_, i) => item(`f${i}`, 10));
+    t.q.enqueue(items, { ...meta, parallel: 8 });
+    await t.q.start();
+    const started = Date.now();
+    for (let i = 0; i < 2000; i++) await t.complete(`f${i}`);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(t.q.snapshot().counts.done).toBe(2000);
+    expect(t.started).toHaveLength(2008);
+  });
+});
+
 describe("persistence and reconcile", () => {
   it("persists state so a restarted service worker can continue", async () => {
     const t = setup();
