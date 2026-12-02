@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:e2e": "node scripts/build.mjs --e2e",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
