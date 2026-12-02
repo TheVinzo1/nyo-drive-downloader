@@ -1,6 +1,9 @@
 import type { DiagnosticsResult } from "./diagnostics";
 import type { ConnectionMode, ItemStatus, QueueSnapshot, ScanProgress, ScanResult, Settings } from "./types";
 
+/** chrome.storage.local key: a folder link the side panel should run diagnostics for when it opens. */
+export const PENDING_DIAGNOSE_KEY = "pendingDiagnose";
+
 export interface ScanStateInfo {
   status: "idle" | "scanning" | "done" | "error";
   progress?: ScanProgress;
@@ -24,7 +27,7 @@ export type Request =
   | { type: "retry-failed" }
   | { type: "save-settings"; settings: Settings }
   | { type: "open-folder"; link: string }
-  | { type: "open-side-panel" }
+  | { type: "open-side-panel"; diagnose?: string }
   | { type: "get-item-statuses" }
   | { type: "take-pending-link" }
   | { type: "clear-queue" }

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { CookieDriveReader, CookieSignInError, DrivePageError, folderViewUrl, parseEmbeddedFolderView } from "../src/lib/cookie-drive";
+import { CookieDriveReader, CookieSignInError, DrivePageError, folderViewUrl, isCapLikeCount, parseEmbeddedFolderView } from "../src/lib/cookie-drive";
 import { DriveApiError } from "../src/lib/drive-client";
 import { FOLDER_MIME } from "../src/lib/types";
 
@@ -165,5 +165,28 @@ describe("CookieDriveReader", () => {
     });
     const r = new CookieDriveReader({ fetch: f as unknown as typeof fetch, sleep: async () => {}, maxRetries: 2 });
     await expect(r.getFile({ id: "x1234567890" })).rejects.toThrow(/network/i);
+  });
+});
+
+describe("folders that may have been cut off", () => {
+  it("treats 50, 100 and round hundreds as cap-like counts", () => {
+    expect([49, 50, 99, 100, 101, 200, 250, 1000].filter(isCapLikeCount)).toEqual([50, 100, 200, 1000]);
+  });
+
+  it("remembers folders whose listing has a cap-like number of entries", async () => {
+    const files = Array.from({ length: 100 }, (_, i) => ({ id: `file${String(i).padStart(8, "0")}`, href: `https://drive.google.com/file/d/file${String(i).padStart(8, "0")}/view`, icon: "text/plain", name: `f${i}.txt` }));
+    const pages: Record<string, string> = {
+      rootFolder01: page("Root", [
+        { id: "subFolder01", href: "https://drive.google.com/drive/folders/subFolder01", name: "Big" },
+        { id: "fileAAAAAA01", href: "https://drive.google.com/file/d/fileAAAAAA01/view", icon: "text/plain", name: "a.txt" },
+      ]),
+      subFolder01: page("Big", files),
+    };
+    const f = vi.fn(async (u: RequestInfo | URL) => htmlResponse(pages[new URL(String(u)).searchParams.get("id")!]!));
+    const reader = new CookieDriveReader({ fetch: f as unknown as typeof fetch, sleep: async () => {} });
+    await reader.getFile({ id: "rootFolder01" });
+    for await (const _ of reader.listChildren({ id: "rootFolder01" }));
+    for await (const _ of reader.listChildren({ id: "subFolder01" }));
+    expect(reader.capLikeFolders).toEqual([{ id: "subFolder01", name: "Big", count: 100 }]);
   });
 });

@@ -6,6 +6,7 @@
  * DrivePageError instead of returning a partial list.
  */
 import { backoffDelay, DriveApiError } from "./drive-client";
+import type { SuspectFolder } from "./fallback";
 import type { DriveReader } from "./scanner";
 import { FOLDER_MIME, GOOGLE_APPS_PREFIX, type DriveFile, type FolderRef } from "./types";
 
@@ -119,6 +120,14 @@ export function parseEmbeddedFolderView(html: string): FolderView {
   return { title: decodeEntities(titleMatch[1]!).trim(), entries };
 }
 
+/**
+ * The folder page has no "next page" link. A listing with exactly 50, 100 or a round number of hundreds of
+ * entries may have been cut off by Google, so the scan reports it instead of trusting it silently.
+ */
+export function isCapLikeCount(n: number): boolean {
+  return n === 50 || (n >= 100 && n % 100 === 0);
+}
+
 export function folderViewUrl(ref: FolderRef, authUser?: string): string {
   const params = new URLSearchParams({ id: ref.id });
   if (ref.resourceKey) params.set("resourcekey", ref.resourceKey);
@@ -181,6 +190,8 @@ export async function fetchWithSession(
 
 export class CookieDriveReader implements DriveReader {
   private cache = new Map<string, FolderView>();
+  /** Folders whose listing had a cap-like number of entries (see isCapLikeCount). */
+  readonly capLikeFolders: SuspectFolder[] = [];
 
   constructor(private deps: CookieReaderDeps) {}
 
@@ -207,6 +218,8 @@ export class CookieDriveReader implements DriveReader {
   }
 
   async *listChildren(folder: FolderRef): AsyncGenerator<DriveFile[]> {
-    yield (await this.view(folder)).entries;
+    const v = await this.view(folder);
+    if (isCapLikeCount(v.entries.length)) this.capLikeFolders.push({ id: folder.id, name: v.title, count: v.entries.length });
+    yield v.entries;
   }
 }

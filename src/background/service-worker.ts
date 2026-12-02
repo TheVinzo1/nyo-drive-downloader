@@ -6,7 +6,7 @@ import { diagnose } from "./diagnose";
 import { startChromeDownload } from "./downloader";
 import { buildCookieDownloadRequest, buildDownloadRequest } from "../lib/download-request";
 import type { QueueItem, ScanFile, Settings } from "../lib/types";
-import type { Request } from "../lib/messages";
+import { PENDING_DIAGNOSE_KEY, type Request } from "../lib/messages";
 
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 void restoreScanState();
@@ -32,8 +32,11 @@ chrome.runtime.onMessage.addListener((req: Request, sender, sendResponse) => {
     return true;
   }
   if (req.type === "open-side-panel") {
-    // Opens the side panel as it is, without handing it a folder to scan.
-    void openPanel(sender.tab?.id)
+    // Opens the side panel as it is, without handing it a folder to scan; with `diagnose`, the panel
+    // opens its Diagnostics section for that link.
+    const opened = openPanel(sender.tab?.id);
+    const handOver = req.diagnose ? chrome.storage.local.set({ [PENDING_DIAGNOSE_KEY]: req.diagnose }) : Promise.resolve();
+    void Promise.all([opened, handOver])
       .then(() => sendResponse({ ok: true }))
       .catch((e) => sendResponse({ ok: false, error: String(e) }));
     return true;

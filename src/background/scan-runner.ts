@@ -74,6 +74,13 @@ export async function scanLink(link: string): Promise<ScanResult> {
     });
     result.root.source = settings.mode;
     if (parsed.authUser) result.root.authUser = parsed.authUser;
+    if (reader instanceof CookieDriveReader && reader.capLikeFolders.length) {
+      result.suspectTruncated = reader.capLikeFolders;
+      console.warn(
+        `[NyoDriveDown] cookie mode: ${reader.capLikeFolders.length} folder(s) listed a cap-like number of entries ` +
+          `(${reader.capLikeFolders.map((f) => f.count).join(", ")}); Drive may have cut the list off. Suggesting API mode.`,
+      );
+    }
     await chrome.storage.local.set({ [SCAN_KEY]: result });
     await setState({ status: "done", rootName: result.root.name, scannedAt: result.scannedAt, progress: state.progress });
     console.info(

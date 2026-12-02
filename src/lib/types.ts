@@ -1,3 +1,5 @@
+import type { RepeatedFailure, SuspectFolder } from "./fallback";
+
 export const FOLDER_MIME = "application/vnd.google-apps.folder";
 export const SHORTCUT_MIME = "application/vnd.google-apps.shortcut";
 export const GOOGLE_APPS_PREFIX = "application/vnd.google-apps.";
@@ -64,6 +66,8 @@ export interface ScanResult {
   duplicates: ScanProblem[];
   folderCount: number;
   scannedAt: number;
+  /** Cookie mode only: folders whose listing may have been cut off by Google. */
+  suspectTruncated?: SuspectFolder[];
 }
 
 export interface ScanProgress {
@@ -156,4 +160,6 @@ export interface QueueSnapshot {
   active: QueueItem[];
   /** Failed files and files that hit the Drive download quota (capped). */
   failed: QueueItem[];
+  /** Cookie mode only: several files failed with the same reason, so API mode is worth suggesting. */
+  repeatedFailure?: RepeatedFailure;
 }

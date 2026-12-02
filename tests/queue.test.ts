@@ -454,6 +454,37 @@ describe("cookie mode: Drive sent a web page instead of the file", () => {
     expect(t.started.map((s) => s.itemId)).toEqual(["a", "b"]);
   });
 
+  it("suggests API mode after three failures of the same kind in cookie mode", async () => {
+    const t = setup({ check: async () => ({ error: "NYO_WEB_PAGE:Drive" }) });
+    t.q.enqueue([item("a"), item("b"), item("c"), item("d")], { ...meta, parallel: 4, source: "cookie" });
+    await t.q.start();
+    await t.complete("a");
+    await t.complete("b");
+    expect(t.q.snapshot().repeatedFailure).toBeUndefined();
+    await t.complete("c");
+    expect(t.q.snapshot().repeatedFailure).toEqual({ message: expect.stringMatching(/web page/), count: 3 });
+  });
+
+  it("does not suggest API mode for quota, not-found files, or in API mode", async () => {
+    const quota = setup({ check: async () => ({ error: "NYO_QUOTA" }) });
+    quota.q.enqueue([item("a"), item("b"), item("c")], { ...meta, parallel: 3, source: "cookie" });
+    await quota.q.start();
+    for (const id of ["a", "b", "c"]) await quota.complete(id);
+    expect(quota.q.snapshot().repeatedFailure).toBeUndefined();
+
+    const gone = setup({ check: async () => ({ error: "NYO_NOT_FOUND" }) });
+    gone.q.enqueue([item("a"), item("b"), item("c")], { ...meta, parallel: 3, source: "cookie" });
+    await gone.q.start();
+    for (const id of ["a", "b", "c"]) await gone.complete(id);
+    expect(gone.q.snapshot().repeatedFailure).toBeUndefined();
+
+    const api = setup({ check: async () => ({ error: "NYO_WEB_PAGE:Drive" }) });
+    api.q.enqueue([item("a"), item("b"), item("c")], { ...meta, parallel: 3, source: "api" });
+    await api.q.start();
+    for (const id of ["a", "b", "c"]) await api.complete(id);
+    expect(api.q.snapshot().repeatedFailure).toBeUndefined();
+  });
+
   it("pauses on a sign-in probe result and fails on no access", async () => {
     const reasons = ["signIn", "noAccess"];
     const t = setup({ probe: async () => reasons.shift() ?? null });

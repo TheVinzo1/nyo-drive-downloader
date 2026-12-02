@@ -1,3 +1,4 @@
+import type { RepeatedFailure } from "./fallback";
 import type { ItemStatus, QueueItem, QueueSnapshot, QueueState } from "./types";
 
 /** Retries after the first attempt, each with a fresh token. */
@@ -7,6 +8,8 @@ const MAX_BACKOFF_MS = 5 * 60_000;
 const SPEED_WINDOW_MS = 15_000;
 const SAVE_EVERY_MS = 1000;
 const FAILED_LIST_CAP = 1000;
+const REPEATED_FAILURE_MIN = 3;
+const NOT_FOUND_TEXT = "File not found on Drive";
 
 export interface QueueStorage {
   load(): Promise<QueueState | null>;
@@ -109,7 +112,7 @@ function classifyPageCode(code: string): Outcome {
     case "NYO_NO_ACCESS":
       return { kind: "permanent", message: "No access, or the owner turned off downloads for viewers" };
     case "NYO_NOT_FOUND":
-      return { kind: "permanent", message: "File not found on Drive" };
+      return { kind: "permanent", message: NOT_FOUND_TEXT };
     case "NYO_RATE_LIMIT":
       return { kind: "retry", message: "Drive rate limit" };
     case "NYO_SERVER":
@@ -561,6 +564,18 @@ export class DownloadQueue {
     }
   }
 
+  /** The most common failure reason among failed files, once it happened REPEATED_FAILURE_MIN times. */
+  private repeatedFailure(): RepeatedFailure | undefined {
+    const byMessage = new Map<string, number>();
+    for (const it of this.state.items) {
+      if (it.status !== "failed" || !it.error || it.error === NOT_FOUND_TEXT) continue;
+      byMessage.set(it.error, (byMessage.get(it.error) ?? 0) + 1);
+    }
+    let best: RepeatedFailure | undefined;
+    for (const [message, count] of byMessage) if (count >= REPEATED_FAILURE_MIN && count > (best?.count ?? 0)) best = { message, count };
+    return best;
+  }
+
   snapshot(): QueueSnapshot {
     const counts: Record<ItemStatus, number> = { pending: 0, active: 0, done: 0, failed: 0, quota: 0, skipped: 0, cancelled: 0 };
     let bytesTotal = 0;
@@ -613,7 +628,9 @@ export class DownloadQueue {
           : countable > 0 && counts.done === countable
             ? 100
             : 0;
+    const repeatedFailure = this.state.source === "cookie" ? this.repeatedFailure() : undefined;
     return {
+      ...(repeatedFailure ? { repeatedFailure } : {}),
       source: this.state.source ?? "api",
       percent,
       unknownSizes,

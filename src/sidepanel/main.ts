@@ -1,6 +1,7 @@
 import { formatBytes, formatEta, formatSpeed, percent } from "../lib/format";
 import { parseFolderLink } from "../lib/folder-link";
-import { send, type Request, type Response, type ScanStateInfo, type StateResponse } from "../lib/messages";
+import { PENDING_DIAGNOSE_KEY, send, type Request, type Response, type ScanStateInfo, type StateResponse } from "../lib/messages";
+import { repeatedFailureText, SWITCHED_TO_API, truncationText } from "../lib/fallback";
 import { buildTree, filterFileIds, folderState, selectionStats, summarize, type FilterMode, type TreeNode } from "../lib/tree";
 import type { DiagnosticsResult } from "../lib/diagnostics";
 import type { ConnectionMode, FileKind, QueueSnapshot, ScanResult, Settings } from "../lib/types";
@@ -197,7 +198,7 @@ async function switchMode(mode: ConnectionMode): Promise<void> {
   await saveSettings({ mode });
   m.notice =
     mode === "api"
-      ? 'Switched to API mode. It needs the one-time Google Cloud setup in SETUP.md ("Optional backup mode"). Press Scan again.'
+      ? SWITCHED_TO_API
       : "Switched to cookie mode (uses the Google account signed in to Chrome). Press Scan again.";
   m.view = "main";
   render();
@@ -220,18 +221,27 @@ async function runDiagnostics(): Promise<void> {
   scroll.querySelector(".diag")?.scrollIntoView({ block: "start" });
 }
 
-function openDiagnostics(): void {
+function openDiagnostics(link = m.link): void {
   m.view = "settings";
-  m.diag.link = m.link;
+  m.diag.link = link;
   void runDiagnostics();
 }
 
+/** The page panel asked for diagnostics of a folder (see PENDING_DIAGNOSE_KEY). */
+async function takePendingDiagnose(): Promise<void> {
+  const got = await chrome.storage.local.get(PENDING_DIAGNOSE_KEY);
+  const link = got[PENDING_DIAGNOSE_KEY] as string | undefined;
+  if (!link) return;
+  await chrome.storage.local.remove(PENDING_DIAGNOSE_KEY);
+  openDiagnostics(link);
+}
+
 /** Offered wherever cookie mode fails: find out why, or fall back to the API. */
-function fallbackActions(mode: ConnectionMode): HTMLElement {
+function fallbackActions(mode: ConnectionMode, diagnose = true): HTMLElement {
   return h(
     "div",
     { class: "actions-row" },
-    mode === "cookie" ? h("button", { class: "btn small", onclick: () => openDiagnostics() }, "Run diagnostics") : null,
+    mode === "cookie" && diagnose ? h("button", { class: "btn small", onclick: () => openDiagnostics() }, "Run diagnostics") : null,
     mode === "cookie"
       ? h("button", { class: "btn small", onclick: () => void switchMode("api") }, "Use API mode instead")
       : h("button", { class: "btn small", onclick: () => void switchMode("cookie") }, "Use cookie mode instead"),
@@ -339,6 +349,10 @@ function resultView(result: ScanResult, tree: TreeNode): Node[] {
       ),
     ),
   );
+  if (result.suspectTruncated?.length) {
+    out.push(h("p", { class: "banner bad", role: "alert", "data-fallback": "truncated" }, truncationText(result.suspectTruncated)));
+    out.push(fallbackActions("cookie", false));
+  }
 
   const notes: Node[] = [];
   const noteList = (label: string, rows: { path: string; reason: string }[]) =>
@@ -464,6 +478,10 @@ function progressView(q: QueueSnapshot): Node[] {
     out.push(h("p", { class: "banner bad", role: "alert" }, q.pauseReason));
     if (q.source === "cookie" && /sign in/i.test(q.pauseReason)) out.push(fallbackActions("cookie"));
   }
+  if (q.repeatedFailure && !q.pauseReason) {
+    out.push(h("p", { class: "banner bad", role: "alert", "data-fallback": "repeated" }, repeatedFailureText(q.repeatedFailure)));
+    out.push(fallbackActions("cookie"));
+  }
   if (q.counts.quota > 0) {
     out.push(h("p", { class: "banner" }, `${plural(q.counts.quota, "file")} hit Google's download quota for now. Wait a while (often up to 24 hours), then press Retry failed.`));
   }
@@ -567,7 +585,7 @@ function renderSettings(): void {
 
   const mode = h(
     "select",
-    { "aria-label": "Connection", onchange: (e: Event) => void saveSettings({ mode: (e.target as HTMLSelectElement).value as ConnectionMode }) },
+    { "aria-label": "Connection", onchange: (e: Event) => void saveSettings({ mode: (e.target as HTMLSelectElement).value as ConnectionMode }).then(render) },
     h("option", { value: "cookie", selected: s.mode === "cookie" }, "Cookie mode (no setup)"),
     h("option", { value: "api", selected: s.mode === "api" }, "API mode (OAuth backup)"),
   );
@@ -785,4 +803,8 @@ async function refresh(): Promise<void> {
 
 render();
 void refresh();
+void takePendingDiagnose();
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes[PENDING_DIAGNOSE_KEY]?.newValue) void takePendingDiagnose();
+});
 setInterval(() => void refresh(), 1000);
