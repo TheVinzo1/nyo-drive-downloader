@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NyoDriveDown - Privacy Policy</title>
+<style>
+  body { font: 16px/1.6 system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; color: #1b1f24; }
+  h1, h2 { line-height: 1.25; }
+  code { background: #eef0f2; padding: 0 .25em; border-radius: 3px; }
+</style>
+</head>
+<body>
+<!-- Keep in sync with PRIVACY.md (this is the same text, ready to host on GitHub Pages). -->
+<h1>NyoDriveDown - Privacy Policy</h1>
+<p>Last updated: 2 December 2026</p>
+<p>NyoDriveDown is a Chrome extension that downloads the files of a Google Drive folder, one file at a time, to your computer. This policy explains what it does with your data. The short version: <strong>it has no server, no analytics and no tracking, and your data stays on your computer.</strong></p>
+
+<h2>What the extension accesses</h2>
+<ul>
+  <li><strong>Your Google Drive files and folders.</strong> After you sign in with Google and approve access, the extension reads the names, sizes, types and IDs of the files inside the folder you ask it to download, and asks Chrome to download those files. The permission it requests is read-only (<code>drive.readonly</code>). It cannot change, move or delete anything in your Drive.</li>
+  <li><strong>Your Google sign-in token.</strong> Google gives Chrome a short-lived access token. The extension uses it only to talk to Google's Drive API (<code>googleapis.com</code>). The extension never writes the token to storage, never logs it and never sends it anywhere else.</li>
+</ul>
+
+<h2>What the extension stores</h2>
+<p>The extension stores the following <strong>only on your computer</strong>, in the browser's local extension storage:</p>
+<ul>
+  <li>your settings (for example the number of parallel downloads),</li>
+  <li>the list of files in the current download queue, with their status and progress,</li>
+  <li>the result of the last folder scan (file names and paths),</li>
+  <li>a record of files already downloaded, so a repeated download can skip them.</li>
+</ul>
+<p>You can remove all of it at any time by removing the extension (<code>chrome://extensions</code>, then Remove).</p>
+
+<h2>What the extension does NOT do</h2>
+<ul>
+  <li>It does not send your data, file names, file contents or Google account information to the developer or to any third party. The developer has no server and cannot see your data.</li>
+  <li>It does not use analytics, advertising, tracking, crash reporting or cookies of its own.</li>
+  <li>It does not sell or share data, and it does not use data for advertising, credit or lending decisions.</li>
+  <li>It does not load or run code from the internet. All code ships inside the extension.</li>
+</ul>
+
+<h2>Network connections</h2>
+<p>The extension only connects to Google's servers (<code>https://www.googleapis.com/</code>) to list and download the Drive files you ask for. Files are saved by Chrome's normal download feature into your Chrome download folder.</p>
+
+<h2>Google user data and the Google API Services User Data Policy</h2>
+<p>NyoDriveDown's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. Data from your Drive is used only to provide the download feature you asked for.</p>
+
+<h2>Your control</h2>
+<p>You can revoke NyoDriveDown's access to your Google account at any time at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. You can remove the extension at any time from <code>chrome://extensions</code>.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, the new version will be published at the same address with a new "Last updated" date.</p>
+
+<h2>Contact</h2>
+<p>Questions about this policy: [YOUR EMAIL ADDRESS]</p>
+</body>
+</html>
