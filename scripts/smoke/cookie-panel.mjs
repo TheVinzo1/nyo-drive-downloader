@@ -80,6 +80,8 @@ await click(page.locator('.save-page button:has-text("Save listing page")'));
 await page.waitForSelector('.save-page [role="status"]', { timeout: 15000 });
 const savedNote = await page.locator('.save-page [role="status"]').innerText();
 check(/^Saved nyodrivedown-listing-page-.*\.html/.test(savedNote), "Save listing page saves a file", savedNote);
+await page.locator(".save-page").first().scrollIntoViewIfNeeded();
+await page.screenshot({ path: `${shots}/2b-save-listing-page.png` });
 // Under Playwright the file lands in a temp folder with a random name, so find it by its blob: address.
 const saved = await sw.evaluate(() =>
   chrome.downloads.search({ limit: 0 }).then((all) => all.find((d) => d.url.startsWith("blob:") && d.state === "complete")?.filename),
