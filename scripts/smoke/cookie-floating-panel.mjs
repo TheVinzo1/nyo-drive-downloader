@@ -84,6 +84,7 @@ await root.locator(".list .item").first().waitFor();
 const sizes = await root.locator(".list .item .size").allInnerTexts();
 check(sizes.length > 0 && sizes.every((s) => s === "?"), "file list shows ? for every size", sizes.join(","));
 await page.screenshot({ path: `${shots}/c1-scanned-unknown-sizes.png` });
+await pause(1500);
 await click(root.getByRole("button", { name: /Download selected/ }));
 await waitLabel("DOWNLOADING");
 await pause(800);
@@ -97,6 +98,7 @@ const doneRows = await root.locator(".item .st.done").count();
 const saved = await sw.evaluate(() => chrome.downloads.search({ state: "complete" }).then((d) => d.length));
 check(doneRows >= 9 && saved >= 9, "the list marks the downloaded files done", `${doneRows} rows done, ${saved} Chrome downloads complete`);
 await page.screenshot({ path: `${shots}/c3-finished.png` });
+await pause(1500);
 
 // -- a folder that lists exactly 100 items: suggest API mode, do not switch
 await openFolder(CAP_ID);
@@ -108,7 +110,11 @@ const truncated = await notice();
 check(/exactly 100 items in "Big Album"/.test(truncated) && /API mode/.test(truncated), "truncation suggestion is shown in the page", truncated.replace(/\n+/g, " | "));
 check((await root.getByRole("button", { name: "Use API mode" }).count()) === 1 && (await root.getByRole("button", { name: "Run diagnostics" }).count()) === 0, "truncation offers Use API mode (diagnostics would not help)");
 check((await sw.evaluate(() => chrome.storage.local.get("settings").then((g) => g.settings?.mode ?? "cookie"))) === "cookie", "still cookie mode: nothing switched silently");
+const primary = await root.locator(".btn.primary").evaluate((el) => ({ text: el.textContent, clipped: el.scrollWidth > el.clientWidth }));
+check(!primary.clipped, "the Download selected (100) label fits its button", primary.text);
 await page.screenshot({ path: `${shots}/c4-truncation-suggestion.png` });
+await root.getByRole("button", { name: "Use API mode" }).hover();
+await pause(2500);
 
 // -- three files failing the same way: suggest API mode and diagnostics
 await openFolder(FAIL_ID);
@@ -121,6 +127,7 @@ const repeated = await notice();
 check(/3 files failed the same way in cookie mode/.test(repeated) && /No access/.test(repeated), "repeated-failure suggestion is shown in the page", repeated.replace(/\n+/g, " | "));
 check((await root.getByRole("button", { name: "Run diagnostics" }).count()) === 1 && (await root.getByRole("button", { name: "Use API mode" }).count()) === 1, "it offers Run diagnostics and Use API mode");
 await page.screenshot({ path: `${shots}/c5-repeated-failure-suggestion.png` });
+await pause(2500);
 // The side panel takes the hand-over key as soon as it opens, so record writes instead of reading it later.
 await sw.evaluate(() => {
   globalThis.__handed = [];
@@ -141,6 +148,7 @@ const signedOut = await notice();
 check(/could not read this folder: .*sign in/i.test(signedOut), "signed-out scan explains the sign-in problem", signedOut.replace(/\n+/g, " | "));
 check((await root.getByRole("button", { name: "Run diagnostics" }).count()) === 1 && (await root.getByRole("button", { name: "Use API mode" }).count()) === 1, "signed-out error offers Run diagnostics and Use API mode");
 await page.screenshot({ path: `${shots}/c6-signed-out.png` });
+await pause(1500);
 await click(root.getByRole("button", { name: "Use API mode" }));
 await pause(800);
 check(/Switched to API mode/.test(await notice()), "Use API mode says what setup it needs", (await notice()).replace(/\n+/g, " | "));
