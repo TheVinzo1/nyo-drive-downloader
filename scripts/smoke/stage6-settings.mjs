@@ -38,7 +38,7 @@ const runAll = async (label) => {
   throw new Error("download timeout");
 };
 
-const settings = { parallel: 1, keepStructure: false, docsMode: "office", skipDownloaded: true, topFolderName: "MyBackup" };
+const settings = { mode: "api", parallel: 1, keepStructure: false, docsMode: "office", skipDownloaded: true, topFolderName: "MyBackup" };
 await send({ type: "save-settings", settings });
 ok("settings persist after save", JSON.stringify((await send({ type: "get-state" })).settings) === JSON.stringify(settings));
 

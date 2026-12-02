@@ -1,8 +1,10 @@
 import { formatBytes, formatEta, formatSpeed, percent } from "../lib/format";
 import { parseFolderLink } from "../lib/folder-link";
-import { send, type Request, type Response, type ScanStateInfo, type StateResponse } from "../lib/messages";
+import { PENDING_DIAGNOSE_KEY, send, type Request, type Response, type ScanStateInfo, type StateResponse } from "../lib/messages";
+import { repeatedFailureText, SWITCHED_TO_API, truncationText } from "../lib/fallback";
 import { buildTree, filterFileIds, folderState, selectionStats, summarize, type FilterMode, type TreeNode } from "../lib/tree";
-import type { FileKind, QueueSnapshot, ScanResult, Settings } from "../lib/types";
+import type { DiagnosticsResult } from "../lib/diagnostics";
+import type { ConnectionMode, FileKind, QueueSnapshot, ScanResult, Settings } from "../lib/types";
 import { DEFAULT_SETTINGS } from "../lib/settings";
 import { h } from "./dom";
 
@@ -34,6 +36,7 @@ interface Model {
   confirmStart: boolean;
   confirmCancel: boolean;
   notice: string;
+  diag: { link: string; realDownload: boolean; running: boolean; result: DiagnosticsResult | null; report: string; copied: boolean };
 }
 
 const m: Model = {
@@ -54,6 +57,7 @@ const m: Model = {
   confirmStart: false,
   confirmCancel: false,
   notice: "",
+  diag: { link: "", realDownload: false, running: false, result: null, report: "", copied: false },
 };
 
 async function call<T extends Response = Response>(req: Request): Promise<T> {
@@ -190,6 +194,62 @@ async function saveSettings(patch: Partial<Settings>): Promise<void> {
   if (!r.ok) m.notice = r.error;
 }
 
+async function switchMode(mode: ConnectionMode): Promise<void> {
+  await saveSettings({ mode });
+  m.notice =
+    mode === "api"
+      ? SWITCHED_TO_API
+      : "Switched to cookie mode (uses the Google account signed in to Chrome). Press Scan again.";
+  m.view = "main";
+  render();
+}
+
+async function runDiagnostics(): Promise<void> {
+  const link = m.diag.link.trim() || m.link.trim();
+  m.diag = { ...m.diag, link, running: true, result: null, report: "", copied: false };
+  render();
+  scroll.querySelector(".diag")?.scrollIntoView({ block: "start" });
+  const r = await call({ type: "diagnose", link, realDownload: m.diag.realDownload });
+  m.diag.running = false;
+  if (r.ok && "diagnostics" in r) {
+    m.diag.result = r.diagnostics;
+    m.diag.report = r.report;
+  } else {
+    m.diag.report = r.ok ? "" : r.error;
+  }
+  render();
+  scroll.querySelector(".diag")?.scrollIntoView({ block: "start" });
+}
+
+function openDiagnostics(link = m.link): void {
+  m.view = "settings";
+  m.diag.link = link;
+  void runDiagnostics();
+}
+
+/** The page panel asked for diagnostics of a folder (see PENDING_DIAGNOSE_KEY). */
+async function takePendingDiagnose(): Promise<void> {
+  const got = await chrome.storage.local.get(PENDING_DIAGNOSE_KEY);
+  const link = got[PENDING_DIAGNOSE_KEY] as string | undefined;
+  if (!link) return;
+  await chrome.storage.local.remove(PENDING_DIAGNOSE_KEY);
+  openDiagnostics(link);
+}
+
+/** Offered wherever cookie mode fails: find out why, or fall back to the API. */
+function fallbackActions(mode: ConnectionMode, diagnose = true): HTMLElement {
+  return h(
+    "div",
+    { class: "actions-row" },
+    mode === "cookie" && diagnose ? h("button", { class: "btn small", onclick: () => openDiagnostics() }, "Run diagnostics") : null,
+    mode === "cookie"
+      ? h("button", { class: "btn small", onclick: () => void switchMode("api") }, "Use API mode instead")
+      : h("button", { class: "btn small", onclick: () => void switchMode("cookie") }, "Use cookie mode instead"),
+  );
+}
+
+const sizeText = (bytes: number, unknown: number) => (unknown > 0 ? (bytes > 0 ? `${formatBytes(bytes)} + ${plural(unknown, "unknown size")}` : "size unknown") : formatBytes(bytes));
+
 // ---------------------------------------------------------------- views
 
 function renderMain(): void {
@@ -213,6 +273,13 @@ function scanView(): Node[] {
         { class: "intro" },
         h("h2", null, "Download a Drive folder file by file"),
         h("p", null, "No zip files. Every file is saved as it is, with your folder structure, however big the folder is."),
+        h(
+          "p",
+          { class: "hint mode-line" },
+          m.settings.mode === "cookie"
+            ? "Cookie mode: uses the Google account you are signed in to in Chrome. No setup needed."
+            : "API mode: uses your own Google Cloud OAuth client (see SETUP.md).",
+        ),
       ),
     );
   }
@@ -229,6 +296,7 @@ function scanView(): Node[] {
       ),
       m.linkError ? h("p", { class: "error", role: "alert" }, m.linkError) : null,
       !m.linkError && m.scan.status === "error" && m.scan.error ? h("p", { class: "error", role: "alert" }, m.scan.error) : null,
+      !m.linkError && m.scan.status === "error" ? fallbackActions(m.scan.mode ?? m.settings.mode) : null,
     ),
   );
 
@@ -255,26 +323,36 @@ function resultView(result: ScanResult, tree: TreeNode): Node[] {
   const s = summarize(result.files);
   const out: Node[] = [];
 
-  const segs = KINDS.filter((k) => s.byKind[k].bytes > 0).map((k) =>
-    h("span", { class: `k-${k}`, style: `flex:${Math.max(s.byKind[k].bytes, s.total.bytes * 0.01)}`, title: KIND_LABEL[k] }),
+  const byCount = s.total.unknown > 0;
+  const weight = (k: FileKind) => (byCount ? s.byKind[k].count : s.byKind[k].bytes);
+  const whole = byCount ? s.total.count : s.total.bytes;
+  const segs = KINDS.filter((k) => weight(k) > 0).map((k) =>
+    h("span", { class: `k-${k}`, style: `flex:${Math.max(weight(k), whole * 0.01)}`, title: KIND_LABEL[k] }),
   );
   out.push(
     h(
       "section",
       { class: "summary" },
       h("div", { class: "sub", style: "margin-bottom:2px" }, result.root.name),
-      h("div", { class: "big num" }, formatBytes(s.total.bytes)),
-      h("div", { class: "sub num" }, `${plural(s.total.count, "file")} in ${plural(result.folderCount, "folder")}`),
-      h("div", { class: "stack", role: "img", "aria-label": "Size by file type" }, ...segs),
+      h("div", { class: "big num" }, byCount && s.total.bytes === 0 ? plural(s.total.count, "file") : formatBytes(s.total.bytes)),
+      h("div", { class: "sub num" }, `${byCount && s.total.bytes === 0 ? "" : `${plural(s.total.count, "file")} in `}${plural(result.folderCount, "folder")}`),
+      byCount
+        ? h("p", { class: "hint", style: "margin-top:6px" }, `Cookie mode cannot see sizes before downloading (${plural(s.total.unknown, "file")}). Each size shows up once its download starts.`)
+        : null,
+      h("div", { class: "stack", role: "img", "aria-label": byCount ? "Files by type" : "Size by file type" }, ...segs),
       h(
         "div",
         { class: "legend" },
         ...KINDS.filter((k) => s.byKind[k].count > 0).map((k) =>
-          h("div", null, h("i", { class: `k-${k}` }), h("span", null, `${KIND_LABEL[k]} `, h("b", { class: "num" }, s.byKind[k].count.toLocaleString()), ` · ${formatBytes(s.byKind[k].bytes)}`)),
+          h("div", null, h("i", { class: `k-${k}` }), h("span", null, `${KIND_LABEL[k]} `, h("b", { class: "num" }, s.byKind[k].count.toLocaleString()), s.byKind[k].bytes > 0 || !byCount ? ` · ${formatBytes(s.byKind[k].bytes)}` : "")),
         ),
       ),
     ),
   );
+  if (result.suspectTruncated?.length) {
+    out.push(h("p", { class: "banner bad", role: "alert", "data-fallback": "truncated" }, truncationText(result.suspectTruncated)));
+    out.push(fallbackActions("cookie", false));
+  }
 
   const notes: Node[] = [];
   const noteList = (label: string, rows: { path: string; reason: string }[]) =>
@@ -312,6 +390,7 @@ function resultView(result: ScanResult, tree: TreeNode): Node[] {
       h("label", { class: "minsize" }, "Min size", minInput, "MB"),
     ),
   );
+  if (m.minMb > 0 && s.total.unknown > 0) out.push(h("p", { class: "hint" }, "Files with an unknown size stay selected, because their size is not known yet."));
 
   out.push(h("section", { class: "tree", role: "tree", "aria-label": "Files and folders" }, ...treeRows(tree)));
   return out;
@@ -375,17 +454,34 @@ function treeRow(node: TreeNode, depth: number): HTMLElement {
       : h("span", { class: "spacer" }),
     box,
     h("span", { class: "name", title: node.name }, node.name),
-    h("span", { class: "size num" }, node.isDir ? `${node.count.toLocaleString()} · ${formatBytes(node.size)}` : node.file!.mode === "export" ? "export" : formatBytes(node.size)),
+    h(
+      "span",
+      { class: "size num" },
+      node.isDir
+        ? `${node.count.toLocaleString()} · ${node.unknown === node.count ? "?" : formatBytes(node.size)}`
+        : node.file!.mode === "export"
+          ? "export"
+          : node.file!.sizeUnknown
+            ? "?"
+            : formatBytes(node.size),
+    ),
   );
 }
 
 function progressView(q: QueueSnapshot): Node[] {
   const out: Node[] = [];
-  const pct = percent(q.bytesDone, q.bytesTotal);
+  const pct = q.percent;
   const finished = q.runState === "idle";
   const bad = q.counts.failed + q.counts.quota;
 
-  if (q.pauseReason) out.push(h("p", { class: "banner bad", role: "alert" }, q.pauseReason));
+  if (q.pauseReason) {
+    out.push(h("p", { class: "banner bad", role: "alert" }, q.pauseReason));
+    if (q.source === "cookie" && /sign in/i.test(q.pauseReason)) out.push(fallbackActions("cookie"));
+  }
+  if (q.repeatedFailure && !q.pauseReason) {
+    out.push(h("p", { class: "banner bad", role: "alert", "data-fallback": "repeated" }, repeatedFailureText(q.repeatedFailure)));
+    out.push(fallbackActions("cookie"));
+  }
   if (q.counts.quota > 0) {
     out.push(h("p", { class: "banner" }, `${plural(q.counts.quota, "file")} hit Google's download quota for now. Wait a while (often up to 24 hours), then press Retry failed.`));
   }
@@ -400,10 +496,13 @@ function progressView(q: QueueSnapshot): Node[] {
       h(
         "div",
         { class: "facts num" },
-        h("span", null, h("b", null, formatBytes(q.bytesDone)), ` of ${formatBytes(q.bytesTotal)}`),
+        q.unknownSizes > 0
+          ? h("span", null, h("b", null, formatBytes(q.bytesDone)), ` downloaded · ${(q.counts.done).toLocaleString()} of ${(q.total - q.counts.skipped - q.counts.cancelled).toLocaleString()} files`)
+          : h("span", null, h("b", null, formatBytes(q.bytesDone)), ` of ${formatBytes(q.bytesTotal)}`),
         !finished ? h("span", null, h("b", null, formatSpeed(q.speedBps))) : null,
         !finished ? h("span", null, "ETA ", h("b", null, formatEta(q.etaSeconds))) : null,
       ),
+      q.unknownSizes > 0 && !finished ? h("p", { class: "hint", style: "margin-top:6px" }, `Size not known yet for ${plural(q.unknownSizes, "file")}; progress counts files until then.`) : null,
     ),
   );
 
@@ -484,17 +583,84 @@ function renderSettings(): void {
   const top = h("input", { class: "input", type: "text", value: s.topFolderName, placeholder: "Same as the Drive folder", maxlength: "100", "aria-label": "Top download folder name" }) as HTMLInputElement;
   top.addEventListener("change", () => void saveSettings({ topFolderName: top.value.trim() }));
 
+  const mode = h(
+    "select",
+    { "aria-label": "Connection", onchange: (e: Event) => void saveSettings({ mode: (e.target as HTMLSelectElement).value as ConnectionMode }).then(render) },
+    h("option", { value: "cookie", selected: s.mode === "cookie" }, "Cookie mode (no setup)"),
+    h("option", { value: "api", selected: s.mode === "api" }, "API mode (OAuth backup)"),
+  );
+
   scroll.replaceChildren(
     h(
       "section",
       { class: "settings" },
+      row(
+        "Connection",
+        s.mode === "cookie"
+          ? "Uses the Google account you are signed in to in Chrome. If it stops working, run diagnostics below or switch to API mode."
+          : 'Uses your own Google Cloud OAuth client. Needs the one-time setup in SETUP.md ("Optional backup mode").',
+        mode,
+      ),
       row("Parallel downloads", "How many files download at the same time (1 to 8).", parallel),
       row("Keep folder structure", "Off puts every file straight into the top folder.", toggle(s.keepStructure, "Keep folder structure", (v) => void saveSettings({ keepStructure: v }))),
-      row("Google Docs, Sheets and Slides", "They have no file to download. Exports are limited to 10 MB each.", docs),
-      row("Skip already downloaded", "Skip files that are already on disk with the same name and size.", toggle(s.skipDownloaded, "Skip already downloaded files", (v) => void saveSettings({ skipDownloaded: v }))),
+      row("Google Docs, Sheets and Slides", "They have no file to download. In API mode exports are limited to 10 MB each.", docs),
+      row("Skip already downloaded", "Skip files that are already on disk with the same name (and size, when Drive tells the size).", toggle(s.skipDownloaded, "Skip already downloaded files", (v) => void saveSettings({ skipDownloaded: v }))),
       row("Top download folder name", "Folder inside Chrome's download folder. Empty uses the Drive folder's name.", top),
     ),
-    h("p", { class: "hint" }, "Folder structure, Google Docs and the top folder name apply to the next scan. Parallel downloads apply right away."),
+    h("p", { class: "hint" }, "Connection, folder structure, Google Docs and the top folder name apply to the next scan. Parallel downloads apply right away."),
+    diagnosticsSection(),
+  );
+}
+
+function diagnosticsSection(): HTMLElement {
+  const d = m.diag;
+  const link = h("input", { class: "input", type: "url", value: d.link || m.link, placeholder: "Paste a Drive folder link", "aria-label": "Folder link to test" }) as HTMLInputElement;
+  link.addEventListener("input", () => (d.link = link.value));
+  const r = d.result;
+  return h(
+    "section",
+    { class: "diag" },
+    h("h2", null, "Diagnostics"),
+    h("p", { class: "hint" }, "Checks each step cookie mode needs (permission, Google sign-in, folder listing, file download) and tells you which one fails. Nothing is sent anywhere."),
+    link,
+    h(
+      "label",
+      { class: "check" },
+      h("input", { type: "checkbox", checked: d.realDownload, onchange: (e: Event) => (d.realDownload = (e.target as HTMLInputElement).checked) }),
+      " Also try one real download (deleted again afterwards)",
+    ),
+    h("div", { class: "actions-row" }, h("button", { class: "btn small primary", disabled: d.running, onclick: () => void runDiagnostics() }, d.running ? "Checking…" : "Run diagnostics")),
+    r
+      ? h(
+          "div",
+          { class: "diag-result" },
+          h("p", { class: r.ok ? "banner good" : "banner bad", role: "status" }, r.ok ? "Every check passed. Cookie mode should work for this folder." : `Failed at: ${r.steps.find((x) => x.id === r.failedStep)?.title ?? r.failedStep}. ${r.advice ?? ""}`),
+          h(
+            "ol",
+            { class: "steps" },
+            ...r.steps.map((st) => h("li", { class: `st-${st.status}` }, h("b", null, st.status.toUpperCase()), ` ${st.title}`, st.detail ? h("div", { class: "hint" }, st.detail) : null)),
+          ),
+        )
+      : null,
+    d.report
+      ? h(
+          "div",
+          { class: "actions-row" },
+          h(
+            "button",
+            {
+              class: "btn small",
+              onclick: async () => {
+                await navigator.clipboard.writeText(d.report);
+                d.copied = true;
+                render();
+              },
+            },
+            d.copied ? "Copied" : "Copy report",
+          ),
+          !r ? h("p", { class: "error" }, d.report) : null,
+        )
+      : null,
   );
 }
 
@@ -560,7 +726,13 @@ function renderFooter(): void {
       h(
         "div",
         { class: "confirm" },
-        h("p", null, `Download ${sel.count.toLocaleString()} files (${formatBytes(sel.bytes)})? Make sure the drive Chrome saves to has at least ${formatBytes(sel.bytes)} free.`),
+        h(
+          "p",
+          null,
+          sel.unknown > 0
+            ? `Download ${sel.count.toLocaleString()} files? ${plural(sel.unknown, "file")} have no known size yet (cookie mode), so check that the drive Chrome saves to has enough free space${sel.bytes > 0 ? ` (at least ${formatBytes(sel.bytes)})` : ""}.`
+            : `Download ${sel.count.toLocaleString()} files (${formatBytes(sel.bytes)})? Make sure the drive Chrome saves to has at least ${formatBytes(sel.bytes)} free.`,
+        ),
         h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => void doStart() }, "Start download"), h("button", { class: "btn", onclick: () => { m.confirmStart = false; render(); } }, "Back")),
       ),
     );
@@ -570,7 +742,14 @@ function renderFooter(): void {
     h(
       "div",
       { class: "line" },
-      h("div", { class: "sel num" }, h("b", null, sel.count.toLocaleString()), sel.count === 1 ? " file · " : " files · ", h("b", null, formatBytes(sel.bytes)), h("div", { class: "hint" }, sel.bytes > 0 ? `Needs ${formatBytes(sel.bytes)} free disk space` : "Nothing selected")),
+      h(
+        "div",
+        { class: "sel num" },
+        h("b", null, sel.count.toLocaleString()),
+        sel.count === 1 ? " file · " : " files · ",
+        h("b", null, sizeText(sel.bytes, sel.unknown)),
+        h("div", { class: "hint" }, sel.count === 0 ? "Nothing selected" : sel.unknown > 0 ? "Check you have enough free disk space" : `Needs ${formatBytes(sel.bytes)} free disk space`),
+      ),
       h("button", { class: "btn primary", disabled: sel.count === 0, onclick: () => { m.confirmStart = true; render(); } }, "Start"),
     ),
   );
@@ -624,4 +803,8 @@ async function refresh(): Promise<void> {
 
 render();
 void refresh();
+void takePendingDiagnose();
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes[PENDING_DIAGNOSE_KEY]?.newValue) void takePendingDiagnose();
+});
 setInterval(() => void refresh(), 1000);

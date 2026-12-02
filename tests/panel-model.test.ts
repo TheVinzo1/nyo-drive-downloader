@@ -38,6 +38,9 @@ const FILES = [
 
 const snapshot = (over: Partial<QueueSnapshot> = {}): QueueSnapshot => ({
   runState: "running",
+  source: "api",
+  percent: 40,
+  unknownSizes: 0,
   rootName: "Trip",
   counts: { pending: 3, active: 2, done: 4, failed: 0, quota: 0, skipped: 1, cancelled: 0 },
   total: 10,
@@ -116,8 +119,8 @@ describe("selection", () => {
   });
 
   it("sums count and bytes of the selected files only", () => {
-    expect(summarizeSelection(FILES, new Set(["1", "3", "nope"]))).toEqual({ count: 2, bytes: 1010 });
-    expect(summarizeSelection(FILES, new Set())).toEqual({ count: 0, bytes: 0 });
+    expect(summarizeSelection(FILES, new Set(["1", "3", "nope"]))).toEqual({ count: 2, bytes: 1010, unknown: 0 });
+    expect(summarizeSelection(FILES, new Set())).toEqual({ count: 0, bytes: 0, unknown: 0 });
   });
 });
 
@@ -193,7 +196,7 @@ describe("panel status", () => {
   });
 
   it("falls back to file counts for the bar when sizes are unknown", () => {
-    const v = derivePanelView({ ...base, queue: snapshot({ bytesTotal: 0, bytesDone: 0 }) });
+    const v = derivePanelView({ ...base, queue: snapshot({ bytesTotal: 0, bytesDone: 0, percent: undefined as unknown as number }) });
     expect(v.percent).toBe(50);
   });
 
@@ -275,5 +278,59 @@ describe("file list", () => {
     expect(visibleRange({ scrollTop: 99999, viewport: 100, rowHeight: 20, total: 50, overscan: 5 })).toEqual({ start: 45, end: 50 });
     expect(visibleRange({ scrollTop: 0, viewport: 100, rowHeight: 20, total: 0, overscan: 5 })).toEqual({ start: 0, end: 0 });
     expect(visibleRange({ scrollTop: 0, viewport: 100, rowHeight: 20, total: 3, overscan: 5 })).toEqual({ start: 0, end: 3 });
+  });
+});
+
+describe("cookie mode in the floating panel", () => {
+  const unknown = (id: string, name: string, kind: ScanFile["kind"]): ScanFile => ({ ...file(id, name, kind, 0), sizeUnknown: true });
+  const COOKIE_FILES = [unknown("1", "a.mp4", "video"), unknown("2", "b.jpg", "image"), file("3", "c.pdf", "doc", 500)];
+  const scanned: PanelInput = { ...base, scan: { status: "done", rootName: "Trip", scannedAt: 1 }, result: { rootId: "FOLDER1234567", rootName: "Trip" } };
+
+  it("counts unknown sizes in the selection and says so instead of 0 B", () => {
+    expect(summarizeSelection(COOKIE_FILES, new Set(["1", "3"]))).toEqual({ count: 2, bytes: 500, unknown: 1 });
+    expect(progressNote({ status: "scanned", bytesDone: 0, bytesTotal: 0, unknownSizes: 2 })).toBe("Size unknown until download");
+    expect(progressNote({ status: "scanned", bytesDone: 0, bytesTotal: 500, unknownSizes: 1 })).toBe("Needs at least 500 B free");
+    expect(progressNote({ status: "downloading", bytesDone: 2048, bytesTotal: 2048, unknownSizes: 1 })).toBe("2.0 KB downloaded");
+  });
+
+  it("uses the queue's percent, which counts files while sizes are unknown", () => {
+    const v = derivePanelView({ ...base, queue: snapshot({ source: "cookie", unknownSizes: 3, percent: 50, bytesTotal: 1000, bytesDone: 990 }) });
+    expect(v.percent).toBe(50);
+    expect(v.unknownSizes).toBe(3);
+  });
+
+  it("offers diagnostics and API mode when a cookie-mode scan fails, not in API mode", () => {
+    const cookie = derivePanelView({ ...base, scan: { status: "error", error: "Google asked to sign in.", mode: "cookie" } });
+    expect(cookie.fallback).toMatchObject({ kind: "scan-error", diagnose: true });
+    // The status line truncates; the fallback line has room for the whole reason.
+    expect(cookie.fallback?.text).toBe("Cookie mode could not read this folder: Google asked to sign in.");
+    expect(derivePanelView({ ...base, scan: { status: "error", error: "bad client id", mode: "api" } }).fallback).toBeNull();
+  });
+
+  it("offers the same when cookie-mode downloads pause for sign-in", () => {
+    const v = derivePanelView({ ...base, queue: snapshot({ source: "cookie", runState: "paused", pauseReason: "Google asked to sign in. Sign in, then press Resume." }) });
+    expect(v.fallback).toMatchObject({ kind: "sign-in", diagnose: true });
+  });
+
+  it("shows the repeated-failure suggestion from the queue", () => {
+    const v = derivePanelView({
+      ...scanned,
+      queue: snapshot({ source: "cookie", runState: "idle", repeatedFailure: { message: "Drive sent a web page instead of the file", count: 3 } }),
+    });
+    expect(v.status).toBe("finished");
+    expect(v.fallback).toMatchObject({ kind: "repeated", diagnose: true });
+    expect(v.fallback!.text).toMatch(/3 files failed the same way/);
+  });
+
+  it("warns when a scanned folder may have been cut off", () => {
+    const v = derivePanelView({
+      ...scanned,
+      result: { ...scanned.result!, suspectTruncated: [{ id: "x", name: "Big", count: 100 }] },
+      selection: { count: 3, bytes: 500, unknown: 2 },
+    });
+    expect(v.status).toBe("scanned");
+    expect(v.fallback).toMatchObject({ kind: "truncated", diagnose: false });
+    expect(v.fallback!.text).toMatch(/exactly 100 items in "Big"/);
+    expect(v.unknownSizes).toBe(2);
   });
 });

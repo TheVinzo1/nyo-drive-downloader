@@ -1,10 +1,12 @@
 import { handleMessage, setPendingLink } from "./messages";
 import { ALARM_NAME, ensureReady, getQueue, handleDownloadChanged, maintain } from "./queue-runtime";
-import { getScanResult, restoreScanState, scanLink } from "./scan-runner";
+import { getScanResult, loadSettings, restoreScanState, saveSettings, scanLink } from "./scan-runner";
 import { getToken } from "./auth";
+import { diagnose } from "./diagnose";
 import { startChromeDownload } from "./downloader";
-import type { QueueItem, ScanFile } from "../lib/types";
-import type { Request } from "../lib/messages";
+import { buildCookieDownloadRequest, buildDownloadRequest } from "../lib/download-request";
+import type { QueueItem, ScanFile, Settings } from "../lib/types";
+import { PENDING_DIAGNOSE_KEY, type Request } from "../lib/messages";
 
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 void restoreScanState();
@@ -30,8 +32,11 @@ chrome.runtime.onMessage.addListener((req: Request, sender, sendResponse) => {
     return true;
   }
   if (req.type === "open-side-panel") {
-    // Opens the side panel as it is, without handing it a folder to scan.
-    void openPanel(sender.tab?.id)
+    // Opens the side panel as it is, without handing it a folder to scan; with `diagnose`, the panel
+    // opens its Diagnostics section for that link.
+    const opened = openPanel(sender.tab?.id);
+    const handOver = req.diagnose ? chrome.storage.local.set({ [PENDING_DIAGNOSE_KEY]: req.diagnose }) : Promise.resolve();
+    void Promise.all([opened, handOver])
       .then(() => sendResponse({ ok: true }))
       .catch((e) => sendResponse({ ok: false, error: String(e) }));
     return true;
@@ -87,7 +92,11 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     const f = scan?.files.find((x: ScanFile) => x.path.endsWith(pathEnd));
     if (!f) throw new Error("No scanned file ends with that name. Run nyo.scan(...) first.");
     const item: QueueItem = { ...f, status: "pending", attempts: 0, bytesReceived: 0 };
-    const downloadId = await startChromeDownload(item, await getToken(false, true));
+    const req =
+      scan!.root.source === "cookie"
+        ? buildCookieDownloadRequest(item, { authUser: scan!.root.authUser })
+        : buildDownloadRequest(item, await getToken(false, true));
+    const downloadId = await startChromeDownload(req);
     console.info(`[NyoDriveDown] started download #${downloadId} -> ${f.path}`);
     return new Promise((resolve) => {
       const onChanged = (d: chrome.downloads.DownloadDelta) => {
@@ -113,5 +122,15 @@ chrome.alarms.onAlarm.addListener((alarm) => {
       return handleMessage({ type: "start", fileIds: scan.files.map((f) => f.id) });
     }
     return handleMessage({ type: action });
+  },
+  /** `await nyo.setMode("cookie")` or `"api"` */
+  async setMode(mode: Settings["mode"]) {
+    return (await saveSettings({ ...(await loadSettings()), mode })).mode;
+  },
+  /** `await nyo.diagnose("<folder link>", true)`: cookie-mode self check; `true` also tries a real Chrome download. */
+  async diagnose(link: string, realDownload = false) {
+    const { report } = await diagnose(link, realDownload);
+    console.info(report);
+    return report;
   },
 };

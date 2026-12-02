@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { scanFolder } from "../src/lib/scanner";
 import { DriveClient } from "../src/lib/drive-client";
+import { CookieDriveReader } from "../src/lib/cookie-drive";
 import type { DriveFile } from "../src/lib/types";
 import { DEFAULT_SETTINGS } from "../src/lib/settings";
 
@@ -225,6 +226,80 @@ describe("scanFolder", () => {
     const ac = new AbortController();
     ac.abort();
     await expect(scanFolder(client(drive).client, { id: "root" }, DEFAULT_SETTINGS, { signal: ac.signal })).rejects.toThrow(/cancel/i);
+  });
+});
+
+describe("scanFolder in cookie mode (embeddedfolderview pages)", () => {
+  type Entry = { id: string; name: string; kind: "folder" | "file" | "doc"; mime?: string; key?: string };
+  const html = (title: string, entries: Entry[]) =>
+    `<html><head><title>${title}</title></head><body><div class="flip-entries">${entries
+      .map((e) => {
+        const key = e.key ? `&amp;resourcekey=${e.key}` : "";
+        const href =
+          e.kind === "folder"
+            ? `https://drive.google.com/drive/folders/${e.id}?usp=x${key}`
+            : e.kind === "doc"
+              ? `https://docs.google.com/document/d/${e.id}/edit?usp=drive_web${key}`
+              : `https://drive.google.com/file/d/${e.id}/view?usp=drive_web${key}`;
+        const icon = e.kind === "folder" ? "" : `<img src="https://drive-thirdparty.googleusercontent.com/16/type/${e.mime ?? "application/octet-stream"}" alt=""/>`;
+        return `<div class="flip-entry" id="entry-${e.id}"><div class="flip-entry-info"><a href="${href}"><div class="flip-entry-list-icon">${icon}</div><div class="flip-entry-title">${e.name}</div></a></div></div>`;
+      })
+      .join("")}</div></body></html>`;
+  const site = (pages: Record<string, string | number>) => {
+    const urls: string[] = [];
+    const f = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      urls.push(url.toString());
+      const body = pages[url.searchParams.get("id") ?? ""];
+      if (typeof body === "number") return new Response("err", { status: body });
+      return body === undefined ? new Response("nf", { status: 404 }) : new Response(body, { status: 200 });
+    });
+    return { reader: new CookieDriveReader({ fetch: f as unknown as typeof fetch, authUser: "1", sleep: async () => {} }), urls };
+  };
+
+  it("walks nested folders, marks sizes as unknown and keeps resource keys", async () => {
+    const { reader, urls } = site({
+      rootFolder01: html("Trip", [
+        { id: "fileA000001", name: "a.mp4", kind: "file", mime: "video/mp4" },
+        { id: "subFolder01", name: "Day 1", kind: "folder", key: "0-sub" },
+      ]),
+      subFolder01: html("Day 1", [{ id: "fileB000001", name: "b.jpg", kind: "file", mime: "image/jpeg", key: "0-b" }]),
+    });
+    const r = await scanFolder(reader, { id: "rootFolder01" }, DEFAULT_SETTINGS);
+    expect(r.root.name).toBe("Trip");
+    expect(r.files.map((f) => [f.path, f.kind, f.size, f.sizeUnknown])).toEqual([
+      ["Trip/a.mp4", "video", 0, true],
+      ["Trip/Day 1/b.jpg", "image", 0, true],
+    ]);
+    expect(r.files[1]!.resourceKey).toBe("0-b");
+    expect(urls.some((u) => u.includes("id=subFolder01") && u.includes("resourcekey=0-sub") && u.includes("authuser=1"))).toBe(true);
+  });
+
+  it("exports Google Docs when asked, and they are not 'unknown size' media", async () => {
+    const { reader } = site({ rootFolder01: html("R", [{ id: "docId000001", name: "Notes", kind: "doc", mime: "application/vnd.google-apps.document" }]) });
+    const r = await scanFolder(reader, { id: "rootFolder01" }, { ...DEFAULT_SETTINGS, docsMode: "office" });
+    expect(r.files[0]).toMatchObject({ path: "R/Notes.docx", mode: "export", exportMime: expect.stringContaining("wordprocessingml") });
+    expect(r.files[0]!.sizeUnknown).toBeUndefined();
+  });
+
+  it("skips an unreadable sub folder but keeps the rest", async () => {
+    const { reader } = site({
+      rootFolder01: html("R", [
+        { id: "goneFolder1", name: "Gone", kind: "folder" },
+        { id: "fileA000001", name: "a.bin", kind: "file" },
+      ]),
+    });
+    const r = await scanFolder(reader, { id: "rootFolder01" }, DEFAULT_SETTINGS);
+    expect(r.files.map((f) => f.name)).toEqual(["a.bin"]);
+    expect(r.skipped[0]).toMatchObject({ path: "R/Gone", reason: expect.stringContaining("Could not read folder (404") });
+  });
+
+  it("fails the whole scan, with the 'switch to API mode' hint, when a page cannot be read", async () => {
+    const { reader } = site({
+      rootFolder01: html("R", [{ id: "subFolder01", name: "S", kind: "folder" }]),
+      subFolder01: "<html><head><title>S</title></head><body>redesigned</body></html>",
+    });
+    await expect(scanFolder(reader, { id: "rootFolder01" }, DEFAULT_SETTINGS)).rejects.toThrow(/switch to API mode/i);
   });
 });
 

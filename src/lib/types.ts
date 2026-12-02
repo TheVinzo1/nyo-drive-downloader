@@ -1,3 +1,5 @@
+import type { RepeatedFailure, SuspectFolder } from "./fallback";
+
 export const FOLDER_MIME = "application/vnd.google-apps.folder";
 export const SHORTCUT_MIME = "application/vnd.google-apps.shortcut";
 export const GOOGLE_APPS_PREFIX = "application/vnd.google-apps.";
@@ -34,7 +36,10 @@ export interface ScanFile {
   path: string;
   /** Path as a segment list without the top folder, used for the tree. */
   treePath: string[];
+  /** Bytes; 0 when unknown. */
   size: number;
+  /** Cookie mode cannot see sizes before the download starts. */
+  sizeUnknown?: true;
   mimeType: string;
   kind: FileKind;
   md5?: string;
@@ -51,7 +56,7 @@ export interface ScanProblem {
 }
 
 export interface ScanResult {
-  root: { id: string; name: string; resourceKey?: string };
+  root: { id: string; name: string; resourceKey?: string; authUser?: string; source?: ConnectionMode };
   files: ScanFile[];
   /** Files with canDownload=false. */
   blocked: ScanProblem[];
@@ -61,6 +66,8 @@ export interface ScanResult {
   duplicates: ScanProblem[];
   folderCount: number;
   scannedAt: number;
+  /** Cookie mode only: folders whose listing may have been cut off by Google. */
+  suspectTruncated?: SuspectFolder[];
 }
 
 export interface ScanProgress {
@@ -71,7 +78,11 @@ export interface ScanProgress {
 
 export type DocsMode = "skip" | "office" | "pdf";
 
+/** cookie: the Drive session already signed in to Chrome (default). api: Google Drive API with OAuth (backup). */
+export type ConnectionMode = "cookie" | "api";
+
 export interface Settings {
+  mode: ConnectionMode;
   parallel: number;
   keepStructure: boolean;
   docsMode: DocsMode;
@@ -94,11 +105,15 @@ export interface QueueItem {
   name: string;
   path: string;
   size: number;
+  /** Size not known yet (cookie mode); filled in from Chrome once the download starts. */
+  sizeUnknown?: true;
   mimeType: string;
   kind: FileKind;
   mode: FetchMode;
   exportMime?: string;
   resourceKey?: string;
+  /** Cookie mode: confirmed link taken from a virus-scan warning page. */
+  downloadUrl?: string;
   status: ItemStatus;
   attempts: number;
   error?: string;
@@ -117,6 +132,9 @@ export interface QueueState {
   rootId: string;
   rootName: string;
   parallel: number;
+  /** How this batch downloads; missing means API mode (queues saved before cookie mode). */
+  source?: ConnectionMode;
+  authUser?: string;
   items: QueueItem[];
   startedAt?: number;
   finishedAt?: number;
@@ -126,10 +144,15 @@ export interface QueueState {
 
 export interface QueueSnapshot {
   runState: QueueRunState;
+  source: ConnectionMode;
   pauseReason?: string;
   rootName: string;
   counts: Record<ItemStatus, number>;
   total: number;
+  /** 0-100. By bytes when every size is known, otherwise by files. */
+  percent: number;
+  /** Files (not skipped or cancelled) whose size is not known yet. */
+  unknownSizes: number;
   bytesTotal: number;
   bytesDone: number;
   speedBps: number;
@@ -137,4 +160,6 @@ export interface QueueSnapshot {
   active: QueueItem[];
   /** Failed files and files that hit the Drive download quota (capped). */
   failed: QueueItem[];
+  /** Cookie mode only: several files failed with the same reason, so API mode is worth suggesting. */
+  repeatedFailure?: RepeatedFailure;
 }

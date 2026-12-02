@@ -1,3 +1,4 @@
+import { repeatedFailureText, truncationText, type SuspectFolder } from "../lib/fallback";
 import { formatBytes, formatEta, formatSpeed, percent } from "../lib/format";
 import type { ScanStateInfo } from "../lib/messages";
 import type { FileKind, QueueSnapshot, ScanFile } from "../lib/types";
@@ -74,15 +75,17 @@ export function setIds(selected: ReadonlySet<string>, ids: string[], on: boolean
   return next;
 }
 
-export function summarizeSelection(files: ScanFile[], selected: ReadonlySet<string>): { count: number; bytes: number } {
+export function summarizeSelection(files: ScanFile[], selected: ReadonlySet<string>): { count: number; bytes: number; unknown: number } {
   let c = 0;
   let bytes = 0;
+  let unknown = 0;
   for (const f of files) {
     if (!selected.has(f.id)) continue;
     c++;
     bytes += f.size;
+    if (f.sizeUnknown) unknown++;
   }
-  return { count: c, bytes };
+  return { count: c, bytes, unknown };
 }
 
 export type PanelStatus = "ready" | "scanning" | "scanned" | "downloading" | "paused" | "finished" | "stopped" | "error";
@@ -91,10 +94,18 @@ export interface PanelInput {
   scan: ScanStateInfo;
   queue: QueueSnapshot | null;
   /** The last scan's root folder, once its result was fetched. */
-  result: { rootId: string; rootName: string } | null;
+  result: { rootId: string; rootName: string; suspectTruncated?: SuspectFolder[] } | null;
   /** The folder open in Drive right now, null when the page is not a folder. */
   pageFolderId: string | null;
-  selection: { count: number; bytes: number };
+  selection: { count: number; bytes: number; unknown?: number };
+}
+
+/** A non-silent suggestion to look closer (diagnostics) or switch to API mode. */
+export interface PanelFallback {
+  kind: "scan-error" | "sign-in" | "repeated" | "truncated";
+  text: string;
+  /** Whether running diagnostics can tell more. */
+  diagnose: boolean;
 }
 
 export interface PanelView {
@@ -110,6 +121,9 @@ export interface PanelView {
   percent: number;
   bytesDone: number;
   bytesTotal: number;
+  /** Files whose size is not known yet (cookie mode). */
+  unknownSizes: number;
+  fallback: PanelFallback | null;
   speedText: string;
   etaText: string;
   canScan: boolean;
@@ -146,6 +160,8 @@ export function derivePanelView(input: PanelInput): PanelView {
     percent: 0,
     bytesDone: 0,
     bytesTotal: 0,
+    unknownSizes: 0,
+    fallback: null,
     speedText: "",
     etaText: "",
     canScan: pageFolderId !== null,
@@ -166,10 +182,17 @@ export function derivePanelView(input: PanelInput): PanelView {
     view.total = snap.total;
     view.failed = snap.counts.failed;
     view.quota = snap.counts.quota;
-    // Bytes move the bar smoothly even when a few huge files are in flight; the text still counts files.
-    view.percent = snap.bytesTotal > 0 ? percent(snap.bytesDone, snap.bytesTotal) : percent(view.done, snap.total);
+    // The queue's percent goes by bytes when every size is known (smooth with a few huge files in flight)
+    // and by files otherwise; the text always counts files.
+    view.percent = snap.percent ?? (snap.bytesTotal > 0 ? percent(snap.bytesDone, snap.bytesTotal) : percent(view.done, snap.total));
     view.bytesDone = snap.bytesDone;
     view.bytesTotal = snap.bytesTotal;
+    view.unknownSizes = snap.unknownSizes ?? 0;
+    if (snap.source === "cookie" && snap.runState === "paused" && /sign in/i.test(snap.pauseReason ?? "")) {
+      view.fallback = { kind: "sign-in", text: "Google asked to sign in. Sign in to Drive and press Resume, or check what fails.", diagnose: true };
+    } else if (snap.repeatedFailure) {
+      view.fallback = { kind: "repeated", text: repeatedFailureText(snap.repeatedFailure), diagnose: true };
+    }
   };
 
   if (q && (q.runState === "running" || q.runState === "paused")) {
@@ -200,6 +223,7 @@ export function derivePanelView(input: PanelInput): PanelView {
   if (scan.status === "error") {
     set("error");
     view.detail = scan.error ?? "The scan failed.";
+    if (scan.mode === "cookie") view.fallback = { kind: "scan-error", text: scan.error ? `Cookie mode could not read this folder: ${scan.error}` : "Cookie mode could not read this folder.", diagnose: true };
     return view;
   }
 
@@ -217,13 +241,19 @@ export function derivePanelView(input: PanelInput): PanelView {
   view.title = result.rootName;
   view.total = selection.count;
   view.bytesTotal = selection.bytes;
+  view.unknownSizes = selection.unknown ?? 0;
+  if (result.suspectTruncated?.length) view.fallback = { kind: "truncated", text: truncationText(result.suspectTruncated), diagnose: false };
   return view;
 }
 
-export function progressNote(v: Pick<PanelView, "status" | "bytesDone" | "bytesTotal">): string {
-  if (v.status === "scanned") return `Needs ${formatBytes(v.bytesTotal)} free`;
+export function progressNote(v: Pick<PanelView, "status" | "bytesDone" | "bytesTotal"> & { unknownSizes?: number }): string {
+  const unknown = (v.unknownSizes ?? 0) > 0;
+  if (v.status === "scanned") {
+    if (!unknown) return `Needs ${formatBytes(v.bytesTotal)} free`;
+    return v.bytesTotal > 0 ? `Needs at least ${formatBytes(v.bytesTotal)} free` : "Size unknown until download";
+  }
   if (v.status === "downloading" || v.status === "paused" || v.status === "finished" || v.status === "stopped") {
-    return `${formatBytes(v.bytesDone)} of ${formatBytes(v.bytesTotal)}`;
+    return unknown ? `${formatBytes(v.bytesDone)} downloaded` : `${formatBytes(v.bytesDone)} of ${formatBytes(v.bytesTotal)}`;
   }
   return "";
 }

@@ -61,7 +61,7 @@ describe("filterFileIds", () => {
 describe("summarize", () => {
   it("counts files and bytes per type", () => {
     const s = summarize(files);
-    expect(s.total).toEqual({ count: 6, bytes: 5_922_001_000 });
+    expect(s.total).toEqual({ count: 6, bytes: 5_922_001_000, unknown: 0 });
     expect(s.byKind.video).toEqual({ count: 2, bytes: 5_800_000_000 });
     expect(s.byKind.image.count).toBe(2);
     expect(s.byKind.audio.count).toBe(1);
@@ -80,6 +80,27 @@ describe("selection helpers", () => {
   });
 
   it("sums the selected files", () => {
-    expect(selectionStats(files, new Set(["1", "6"]))).toEqual({ count: 2, bytes: 5_000_001_000 });
+    expect(selectionStats(files, new Set(["1", "6"]))).toEqual({ count: 2, bytes: 5_000_001_000, unknown: 0 });
+  });
+});
+
+describe("unknown sizes (cookie mode)", () => {
+  const cookieFiles: ScanFile[] = [
+    { ...f("a", "R/a.mp4", 0, "video"), sizeUnknown: true },
+    { ...f("b", "R/Sub/b.jpg", 0, "image"), sizeUnknown: true },
+    f("c", "R/Sub/c.pdf", 500, "doc"),
+  ];
+
+  it("counts files whose size is unknown in the tree, summary and selection", () => {
+    const root = buildTree(cookieFiles);
+    expect(root.unknown).toBe(2);
+    expect(root.children.find((c) => c.name === "Sub")!.unknown).toBe(1);
+    expect(summarize(cookieFiles).total).toEqual({ count: 3, bytes: 500, unknown: 2 });
+    expect(summarize(cookieFiles).byKind.video).toEqual({ count: 1, bytes: 0 });
+    expect(selectionStats(cookieFiles, new Set(["a", "c"]))).toEqual({ count: 2, bytes: 500, unknown: 1 });
+  });
+
+  it("keeps unknown-size files when a minimum size is set, so nothing is silently dropped", () => {
+    expect([...filterFileIds(cookieFiles, { mode: "all", minBytes: 1000 })].sort()).toEqual(["a", "b"]);
   });
 });

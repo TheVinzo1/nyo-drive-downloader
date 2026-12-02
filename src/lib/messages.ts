@@ -1,9 +1,15 @@
-import type { ItemStatus, QueueSnapshot, ScanProgress, ScanResult, Settings } from "./types";
+import type { DiagnosticsResult } from "./diagnostics";
+import type { ConnectionMode, ItemStatus, QueueSnapshot, ScanProgress, ScanResult, Settings } from "./types";
+
+/** chrome.storage.local key: a folder link the side panel should run diagnostics for when it opens. */
+export const PENDING_DIAGNOSE_KEY = "pendingDiagnose";
 
 export interface ScanStateInfo {
   status: "idle" | "scanning" | "done" | "error";
   progress?: ScanProgress;
   error?: string;
+  /** Mode the failed scan ran in, so the panel can offer the other one. */
+  mode?: ConnectionMode;
   /** Root folder name once the scan is done. */
   rootName?: string;
   scannedAt?: number;
@@ -21,11 +27,12 @@ export type Request =
   | { type: "retry-failed" }
   | { type: "save-settings"; settings: Settings }
   | { type: "open-folder"; link: string }
-  | { type: "open-side-panel" }
+  | { type: "open-side-panel"; diagnose?: string }
   | { type: "get-item-statuses" }
   | { type: "take-pending-link" }
   | { type: "clear-queue" }
-  | { type: "get-report" };
+  | { type: "get-report" }
+  | { type: "diagnose"; link: string; realDownload?: boolean };
 
 export interface StateResponse {
   ok: true;
@@ -39,6 +46,7 @@ export interface StateResponse {
 export type Response =
   | StateResponse
   | { ok: true; result?: ScanResult | null; link?: string | null; csv?: string; queued?: number; skipped?: number; statuses?: Record<string, ItemStatus> }
+  | { ok: true; diagnostics: DiagnosticsResult; report: string }
   | { ok: false; error: string };
 
 export function send<T extends Response = Response>(req: Request): Promise<T> {

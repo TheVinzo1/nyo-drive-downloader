@@ -1,3 +1,4 @@
+import type { RepeatedFailure } from "./fallback";
 import type { ItemStatus, QueueItem, QueueSnapshot, QueueState } from "./types";
 
 /** Retries after the first attempt, each with a fresh token. */
@@ -7,6 +8,8 @@ const MAX_BACKOFF_MS = 5 * 60_000;
 const SPEED_WINDOW_MS = 15_000;
 const SAVE_EVERY_MS = 1000;
 const FAILED_LIST_CAP = 1000;
+const REPEATED_FAILURE_MIN = 3;
+const NOT_FOUND_TEXT = "File not found on Drive";
 
 export interface QueueStorage {
   load(): Promise<QueueState | null>;
@@ -30,8 +33,16 @@ export interface QueueDeps {
   now: () => number;
   /** After a 403 from Chrome, ask Drive why. Returns the error reason or null. */
   probeFailure?: (item: QueueItem) => Promise<string | null>;
+  /**
+   * Cookie mode: look at a finished download before calling it done. `error` is a NYO_* code when
+   * Drive sent a web page instead of the file (the hook removes that file); `bytes` is the final size.
+   */
+  checkComplete?: (item: QueueItem, downloadId: number) => Promise<{ error?: string; bytes?: number } | null>;
   onItemDone?: (item: QueueItem) => void;
 }
+
+export const SIGN_IN_PAUSE =
+  "Google asked to sign in. Open drive.google.com in this Chrome profile, sign in with the account that can see the folder, then press Resume. If it keeps happening, switch to API mode in Settings.";
 
 export interface DownloadDelta {
   id: number;
@@ -87,6 +98,37 @@ function describeError(code: string): string {
   return ERROR_TEXT[code] ?? `Download failed (${code || "unknown error"})`;
 }
 
+/** NYO_* codes come from checkComplete: what Drive sent instead of the file. */
+function classifyPageCode(code: string): Outcome {
+  const [kind, ...rest] = code.split(":");
+  const detail = rest.join(":");
+  switch (kind) {
+    case "NYO_SIGN_IN":
+      return { kind: "auth", message: SIGN_IN_PAUSE };
+    case "NYO_VIRUS_SCAN":
+      return { kind: "retry", message: "Drive showed its virus-scan warning; using its 'Download anyway' link" };
+    case "NYO_QUOTA":
+      return { kind: "quota", message: "Drive quota hit, retry later" };
+    case "NYO_NO_ACCESS":
+      return { kind: "permanent", message: "No access, or the owner turned off downloads for viewers" };
+    case "NYO_NOT_FOUND":
+      return { kind: "permanent", message: NOT_FOUND_TEXT };
+    case "NYO_RATE_LIMIT":
+      return { kind: "retry", message: "Drive rate limit" };
+    case "NYO_SERVER":
+      return { kind: "retry", message: "Google server error" };
+    default:
+      return { kind: "permanent", message: `Drive sent a web page instead of the file${detail ? ` ("${detail}")` : ""}` };
+  }
+}
+
+/** Does a Chrome download URL belong to this Drive file (API, usercontent or docs export link)? */
+export function urlMentionsFile(url: string | undefined, id: string): boolean {
+  if (!url) return false;
+  const esc = encodeURIComponent(id).replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+  return new RegExp(`(?:[?&]id=|/files/|/d/)${esc}(?:[&/?#]|$)`).test(url);
+}
+
 export class DownloadQueue {
   private state: QueueState = emptyState();
   private byDownloadId = new Map<number, number>();
@@ -99,6 +141,7 @@ export class DownloadQueue {
   private dirty = false;
   private ticking: Promise<void> | null = null;
   private tickAgain = false;
+  private finishing = new Set<number>();
 
   constructor(private deps: QueueDeps) {}
 
@@ -126,7 +169,10 @@ export class DownloadQueue {
     });
   }
 
-  enqueue(items: QueueItem[], meta: { rootId: string; rootName: string; parallel: number }): void {
+  enqueue(
+    items: QueueItem[],
+    meta: { rootId: string; rootName: string; parallel: number; source?: QueueState["source"]; authUser?: string },
+  ): void {
     this.state = {
       runState: "idle",
       rootId: meta.rootId,
@@ -134,6 +180,8 @@ export class DownloadQueue {
       parallel: clampParallel(meta.parallel),
       items: items.map((i) => ({ ...i })),
     };
+    if (meta.source) this.state.source = meta.source;
+    if (meta.authUser) this.state.authUser = meta.authUser;
     this.forceRefresh.clear();
     this.rebuildIndexes();
     void this.persist(true);
@@ -305,9 +353,27 @@ export class DownloadQueue {
     const idx = this.byDownloadId.get(delta.id);
     if (idx === undefined) return;
     const item = this.state.items[idx]!;
-    if (item.status !== "active") return;
+    if (item.status !== "active" || this.finishing.has(delta.id)) return;
     if (delta.state === "complete") {
-      this.markDone(item, delta.id);
+      this.finishing.add(delta.id);
+      try {
+        const check = this.deps.checkComplete ? await this.deps.checkComplete(item, delta.id).catch(() => null) : null;
+        if (this.byDownloadId.get(delta.id) !== idx || item.status !== "active") return;
+        if (check?.error) {
+          await this.handleInterrupted(item, idx, check.error);
+          return;
+        }
+        if (check?.bytes !== undefined && check.bytes >= 0) {
+          item.bytesReceived = check.bytes;
+          if (item.sizeUnknown) {
+            item.size = check.bytes;
+            delete item.sizeUnknown;
+          }
+        }
+        this.markDone(item, delta.id);
+      } finally {
+        this.finishing.delete(delta.id);
+      }
       await this.tick();
       await this.persist(false);
     } else if (delta.state === "interrupted") {
@@ -319,6 +385,10 @@ export class DownloadQueue {
     this.byDownloadId.delete(downloadId);
     this.activeCount--;
     item.status = "done";
+    if (item.sizeUnknown && item.bytesReceived > 0) {
+      item.size = item.bytesReceived;
+      delete item.sizeUnknown;
+    }
     item.bytesReceived = item.size || item.bytesReceived;
     delete item.error;
     this.recordSample();
@@ -372,6 +442,7 @@ export class DownloadQueue {
   }
 
   private async classify(item: QueueItem, code: string): Promise<Outcome> {
+    if (code.startsWith("NYO_")) return classifyPageCode(code);
     const text = describeError(code);
     if (code === "FILE_NO_SPACE") return { kind: "disk", message: "Disk is full. Free up space, then press Resume." };
     if (code === "USER_CANCELED" || code.startsWith("FILE_") || code === "SERVER_BAD_CONTENT") {
@@ -385,6 +456,8 @@ export class DownloadQueue {
       }
       if (reason === "cannotDownloadFile") return { kind: "permanent", message: "Blocked by owner" };
       if (reason === "notFound") return { kind: "permanent", message: "File not found on Drive" };
+      if (reason === "signIn") return { kind: "auth", message: SIGN_IN_PAUSE };
+      if (reason === "noAccess") return { kind: "permanent", message: "No access, or the owner turned off downloads for viewers" };
       if (reason && RATE_REASONS.has(reason)) return { kind: "retry", message: "Drive rate limit" };
     }
     return { kind: "retry", message: text };
@@ -409,8 +482,7 @@ export class DownloadQueue {
    */
   async reconcile(downloads: ChromeDownloadInfo[]): Promise<void> {
     const byId = new Map(downloads.map((d) => [d.id, d]));
-    const matchUrl = (item: QueueItem) =>
-      downloads.find((d) => d.url?.includes(`/files/${encodeURIComponent(item.id)}?`) || d.url?.includes(`/files/${encodeURIComponent(item.id)}/export`));
+    const matchUrl = (item: QueueItem) => downloads.find((d) => urlMentionsFile(d.url, item.id));
     for (const item of this.activeItems(true)) {
       const idx = this.state.items.indexOf(item);
       const d = (item.downloadId !== undefined ? byId.get(item.downloadId) : undefined) ?? matchUrl(item);
@@ -428,13 +500,21 @@ export class DownloadQueue {
     await this.persist(true);
   }
 
-  /** Feed this with bytesReceived from chrome.downloads.search (onChanged does not report bytes). */
-  syncProgress(updates: { id: number; bytesReceived: number }[]): void {
+  /**
+   * Feed this with bytesReceived from chrome.downloads.search (onChanged does not report bytes).
+   * `totalBytes` fills in sizes cookie mode could not see during the scan.
+   */
+  syncProgress(updates: { id: number; bytesReceived: number; totalBytes?: number }[]): void {
     for (const u of updates) {
       const idx = this.byDownloadId.get(u.id);
       if (idx === undefined) continue;
       const item = this.state.items[idx]!;
-      if (item.status === "active") item.bytesReceived = u.bytesReceived;
+      if (item.status !== "active") continue;
+      item.bytesReceived = u.bytesReceived;
+      if (item.sizeUnknown && u.totalBytes !== undefined && u.totalBytes > 0) {
+        item.size = u.totalBytes;
+        delete item.sizeUnknown;
+      }
     }
     this.recordSample();
     this.dirty = true;
@@ -484,30 +564,76 @@ export class DownloadQueue {
     }
   }
 
+  /** The most common failure reason among failed files, once it happened REPEATED_FAILURE_MIN times. */
+  private repeatedFailure(): RepeatedFailure | undefined {
+    const byMessage = new Map<string, number>();
+    for (const it of this.state.items) {
+      if (it.status !== "failed" || !it.error || it.error === NOT_FOUND_TEXT) continue;
+      byMessage.set(it.error, (byMessage.get(it.error) ?? 0) + 1);
+    }
+    let best: RepeatedFailure | undefined;
+    for (const [message, count] of byMessage) if (count >= REPEATED_FAILURE_MIN && count > (best?.count ?? 0)) best = { message, count };
+    return best;
+  }
+
   snapshot(): QueueSnapshot {
     const counts: Record<ItemStatus, number> = { pending: 0, active: 0, done: 0, failed: 0, quota: 0, skipped: 0, cancelled: 0 };
     let bytesTotal = 0;
     let bytesDone = 0;
     let remaining = 0;
+    let countable = 0;
+    let unknownSizes = 0;
+    let unknownRemaining = 0;
+    let knownCount = 0;
+    let filesDone = 0;
     const active: QueueItem[] = [];
     const failed: QueueItem[] = [];
     for (const it of this.state.items) {
       counts[it.status]++;
-      if (it.status !== "skipped" && it.status !== "cancelled") bytesTotal += it.size;
-      if (it.status === "done") bytesDone += it.size || it.bytesReceived;
-      else if (it.status === "active") {
+      if (it.status === "skipped" || it.status === "cancelled") continue;
+      countable++;
+      bytesTotal += it.size;
+      if (it.sizeUnknown) unknownSizes++;
+      else knownCount++;
+      if (it.status === "done") {
+        bytesDone += it.size || it.bytesReceived;
+        filesDone++;
+      } else if (it.status === "active") {
         bytesDone += it.bytesReceived;
-        remaining += Math.max(0, it.size - it.bytesReceived);
+        if (it.sizeUnknown) unknownRemaining++;
+        else {
+          remaining += Math.max(0, it.size - it.bytesReceived);
+          if (it.size > 0) filesDone += Math.min(1, it.bytesReceived / it.size);
+        }
         active.push({ ...it });
-      } else if (it.status === "pending") remaining += it.size;
-      else if ((it.status === "failed" || it.status === "quota") && failed.length < FAILED_LIST_CAP) failed.push({ ...it });
+      } else if (it.status === "pending") {
+        if (it.sizeUnknown) unknownRemaining++;
+        else remaining += it.size;
+      } else if ((it.status === "failed" || it.status === "quota") && failed.length < FAILED_LIST_CAP) failed.push({ ...it });
     }
     let speedBps = 0;
     const first = this.samples[0];
     const last = this.samples[this.samples.length - 1];
     if (first && last && last.t > first.t) speedBps = Math.max(0, ((last.bytes - first.bytes) / (last.t - first.t)) * 1000);
-    const etaSeconds = this.state.runState === "running" && speedBps > 0 ? remaining / speedBps : null;
+    // Files whose size is still unknown are counted at the average size of the known ones.
+    if (unknownRemaining > 0) remaining = knownCount > 0 ? remaining + unknownRemaining * (bytesTotal / knownCount) : NaN;
+    const etaSeconds = this.state.runState === "running" && speedBps > 0 && Number.isFinite(remaining) ? remaining / speedBps : null;
+    const percent =
+      unknownSizes > 0
+        ? countable > 0
+          ? Math.min(100, (filesDone / countable) * 100)
+          : 0
+        : bytesTotal > 0
+          ? Math.min(100, (bytesDone / bytesTotal) * 100)
+          : countable > 0 && counts.done === countable
+            ? 100
+            : 0;
+    const repeatedFailure = this.state.source === "cookie" ? this.repeatedFailure() : undefined;
     return {
+      ...(repeatedFailure ? { repeatedFailure } : {}),
+      source: this.state.source ?? "api",
+      percent,
+      unknownSizes,
       runState: this.state.runState,
       pauseReason: this.state.pauseReason,
       rootName: this.state.rootName,
