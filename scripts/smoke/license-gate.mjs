@@ -118,7 +118,8 @@ await panel.screenshot({ path: `${shots}/l3-settings-active.png` });
 ok("status pill says Active", /Active/.test(await panel.locator(".license .pill").innerText()));
 ok("shows the computer limit from Polar", /up to 3/.test(settingsText), settingsText.replace(/\n+/g, " | ").slice(0, 120));
 ok("shows only the last 4 characters of the key", settingsText.includes("••••-3333") && !settingsText.includes(KEYS.OK) && !(await panel.content()).includes(KEYS.OK));
-await panel.getByRole("button", { name: "Back" }).click();
+// The Settings button toggles back to the main view (it replaced the Back button).
+await panel.getByRole("button", { name: "Settings" }).click();
 
 console.log("--- licensed: downloads run");
 await send({ type: "save-settings", settings: { mode: "api", parallel: 2, keepStructure: true, docsMode: "skip", skipDownloaded: false, topFolderName: "" } });
