@@ -25,9 +25,24 @@ const storage: QueueStorage = {
 const cookieMode = () => queue.getState().source === "cookie";
 const session = { fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init) };
 
+/**
+ * Cookie mode: ask Drive for the first byte before Chrome starts. Large files get the "can't scan for
+ * viruses" page even with confirm=t (seen on real Drive, Dec 2026); its "Download anyway" link carries
+ * one-time uuid/at values, so it is read fresh for every start. Without this, Chrome first saves the
+ * warning page as "<name>.htm", and with "Ask where to save each file" on, the user gets a Save As box.
+ */
+async function cookieRequest(item: QueueItem) {
+  const authUser = queue.getState().authUser;
+  if (item.mode !== "export") {
+    const { downloadUrl: _stale, ...plain } = item;
+    const check = await probeCookieDownload(session, cookieDownloadUrl(plain, authUser)).catch(() => null);
+    if (check?.kind === "virus-scan") return buildCookieDownloadRequest({ ...item, downloadUrl: check.url }, { authUser });
+  }
+  return buildCookieDownloadRequest(item, { authUser });
+}
+
 const downloads: DownloadsPort = {
-  start: (item, token) =>
-    startChromeDownload(cookieMode() ? buildCookieDownloadRequest(item, { authUser: queue.getState().authUser }) : buildDownloadRequest(item, token)),
+  start: async (item, token) => startChromeDownload(cookieMode() ? await cookieRequest(item) : buildDownloadRequest(item, token)),
   pause: (id) => chrome.downloads.pause(id),
   resume: (id) => chrome.downloads.resume(id),
   cancel: (id) => chrome.downloads.cancel(id),
