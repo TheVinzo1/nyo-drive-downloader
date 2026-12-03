@@ -28,12 +28,13 @@ export async function licenseInfo(): Promise<LicenseInfo> {
   return toLicenseInfo(license.view(await store.load()));
 }
 
-/** Called when someone presses Start. Tries a re-check first if one is due, so a refund or a long offline spell is seen. */
+/** Called when someone presses Start. Re-checks first when the key is not plainly active, so a refund, a restored key or a long offline spell is seen. */
 export async function licenseGate(): Promise<GateDenial | null> {
   if (!isGated()) return null;
   let view = license.view(await store.load());
   if (view.state === "grace") view = await license.refresh();
-  else if (view.state === "needs-check") view = await license.refresh({ force: true });
+  // An invalid key is re-checked too: if the seller restored it at Polar, Start works again straight away.
+  else if (view.state === "needs-check" || view.state === "invalid") view = await license.refresh({ force: true });
   return gateDenial(view);
 }
 

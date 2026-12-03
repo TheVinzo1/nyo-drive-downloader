@@ -750,6 +750,7 @@ export function createPanel(): Panel {
     const parts: (Node | null)[] = [
       h("h3", null, hasKey ? "Your license needs attention" : "Activate your license"),
       h("p", { class: "sub" }, hasKey ? lic.message : "You need a license key to download. Paste it here. Scanning works without one."),
+      hasKey ? h("div", { class: "key-row" }, h("button", { class: "btn", type: "button", disabled: licBusy, onclick: () => void checkLicense() }, licBusy ? "Checking…" : "Check again")) : null,
       h("div", { class: "key-row" }, input, h("button", { class: "btn primary", type: "button", disabled: licBusy, onclick: activate }, licBusy ? "Activating…" : "Activate")),
       licError ? h("p", { class: "key-error", role: "alert" }, licError) : null,
       lic.purchaseUrl ? h("p", { class: "buy" }, "No key yet? ", h("a", { href: lic.purchaseUrl, target: "_blank", rel: "noopener noreferrer" }, "Buy a license")) : null,
@@ -766,6 +767,19 @@ export function createPanel(): Panel {
     if (r?.ok && "license" in r) {
       lic = r.license;
       if (lic.licensed) say("License activated. You can download now.");
+    } else if (r && !r.ok) licError = r.error;
+    renderLicense();
+  }
+
+  async function checkLicense(): Promise<void> {
+    licBusy = true;
+    licError = "";
+    renderLicense();
+    const r = await call({ type: "check-license" });
+    licBusy = false;
+    if (r?.ok && "license" in r) {
+      lic = r.license;
+      if (lic.licensed) say("License active again. You can download now.");
     } else if (r && !r.ok) licError = r.error;
     renderLicense();
   }

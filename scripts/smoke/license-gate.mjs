@@ -53,10 +53,18 @@ const scan = async (link) => {
   return (await send({ type: "get-scan-result" })).result;
 };
 const runToIdle = async () => {
+  let last;
   const s = await waitFor(async () => {
     const st = await send({ type: "get-state" });
+    last = st.queue;
     return st.queue && st.queue.runState === "idle" ? st : null;
-  }, "queue idle", 60000);
+  }, "queue idle", 60000).catch(async (e) => {
+    console.log("    queue at timeout:", JSON.stringify({ runState: last?.runState, counts: last?.counts, failed: last?.failed }));
+    const st = await send({ type: "get-item-statuses" }).catch(() => null);
+    console.log("    active items:", JSON.stringify(Object.entries(st?.statuses ?? {}).filter(([, v]) => !/done|complete/.test(JSON.stringify(v)))));
+    console.log("    downloads:", JSON.stringify(await sw.evaluate(() => chrome.downloads.search({ state: "in_progress" }).then((d) => d.map((x) => ({ f: x.filename.slice(-60), r: x.bytesReceived, t: x.totalBytes, paused: x.paused, err: x.error }))))));
+    throw e;
+  });
   return s.queue.counts;
 };
 
@@ -178,6 +186,10 @@ const s4 = await send({ type: "start", fileIds: [mediaScan.files[0].id] });
 ok("a new start is blocked and points to the License section", s4.ok === false && /License/.test(s4.error), (s4.error ?? "").slice(0, 80));
 await send({ type: "clear-queue" });
 polar.state.keys[KEYS.OK].status = "granted";
+const s5 = await send({ type: "start", fileIds: [mediaScan.files[0].id] });
+ok("restored at Polar: the next Start re-checks and goes ahead, no Check again needed", s5.ok === true, JSON.stringify(s5).slice(0, 100));
+await runToIdle();
+await send({ type: "clear-queue" });
 lic = (await send({ type: "check-license" })).license;
 ok("restored at Polar and Check again: active again", lic.state === "active" && lic.licensed, lic.state);
 
