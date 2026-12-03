@@ -67,6 +67,7 @@ export function createPanel(): Panel {
   let result: ScanResult | null = null;
   let loadedScanAt: number | undefined;
   let statuses: Record<string, ItemStatus> = {};
+  let sizes: Record<string, number> = {};
   let selected = new Set<string>();
   let tab: TabId = "all";
   let query = "";
@@ -521,7 +522,7 @@ export function createPanel(): Panel {
       overscan: 6,
     });
     const visible = lastRows.slice(start, end);
-    const signature = `${mode}|${start}|${lastRows.length}|${visible.map((f) => `${f.id}:${mode === "select" ? selected.has(f.id) : ""}:${statuses[f.id] ?? "pending"}`).join(",")}`;
+    const signature = `${mode}|${start}|${lastRows.length}|${visible.map((f) => `${f.id}:${mode === "select" ? selected.has(f.id) : ""}:${statuses[f.id] ?? "pending"}:${sizes[f.id] ?? ""}`).join(",")}`;
     if (signature === rowsSignature) return;
     rowsSignature = signature;
     els.spacer.replaceChildren(
@@ -529,7 +530,9 @@ export function createPanel(): Panel {
         const top = `${(start + i) * ROW_HEIGHT}px`;
         const parent = f.treePath.slice(0, -1).join("/");
         const label = h("span", { class: "name", title: f.path }, f.name);
-        const size = h("span", { class: "size num", title: f.sizeUnknown ? "Size not known until the download starts (cookie mode)" : undefined }, f.sizeUnknown ? "?" : formatBytes(f.size));
+        const learned = f.sizeUnknown ? sizes[f.id] : undefined;
+        const unknown = f.sizeUnknown && learned === undefined;
+        const size = h("span", { class: "size num", title: unknown ? "Size not known until the download starts (cookie mode)" : undefined }, unknown ? "?" : formatBytes(learned ?? f.size));
         const st = statuses[f.id] ?? "pending";
         if (mode === "select") {
           const box = h("input", { type: "checkbox", "data-id": f.id, checked: selected.has(f.id), "aria-label": `Select ${f.name}` });
@@ -573,9 +576,13 @@ export function createPanel(): Panel {
       if (queue && queue.total > 0 && (ui.listOpen || (!running && statusKey !== lastStatusKey))) {
         lastStatusKey = statusKey;
         const s = await call({ type: "get-item-statuses" });
-        if (s?.ok && "statuses" in s && s.statuses) statuses = s.statuses;
+        if (s?.ok && "statuses" in s && s.statuses) {
+          statuses = s.statuses;
+          sizes = s.sizes ?? {};
+        }
       } else if (!queue || queue.total === 0) {
         statuses = {};
+        sizes = {};
       }
       renderAll();
     } finally {
