@@ -1,5 +1,9 @@
-// Builds the extension and writes a Chrome Web Store upload zip: release/nyodrivedown-<version>.zip
+// Builds the extension and writes a zip: by default the Chrome Web Store upload zip release/nyodrivedown-<version>.zip
 //
+//   npm run package:unpacked                 the zip for people who "Load unpacked" (GitHub Releases):
+//                                            release/nyodrivedown-<version>-load-unpacked.zip. The built extension sits in one
+//                                            folder (NyoDriveDown-<version>/) next to START-HERE.txt. "key" is kept, so the
+//                                            extension ID is the same from version to version (API mode needs that).
 //   npm run package                          production build + zip. A placeholder client_id is allowed: cookie mode
 //                                            (the default) needs no OAuth client; only the optional API mode does.
 //   npm run package -- --require-client-id   stop if client_id is still the placeholder (when API mode must work)
@@ -19,7 +23,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = resolve(root, "dist");
 const args = new Set(process.argv.slice(2));
 const requireClientId = args.has("--require-client-id");
-const keepKey = args.has("--keep-key");
+const unpacked = args.has("--unpacked");
+const keepKey = args.has("--keep-key") || unpacked;
 const PLACEHOLDER_CLIENT_ID = "YOUR_CLIENT_ID.apps.googleusercontent.com";
 
 const fail = (msg) => {
@@ -97,8 +102,28 @@ if (clientId === PLACEHOLDER_CLIENT_ID) {
 }
 
 // 5. Write the zip.
-const entries = [{ name: "manifest.json", data: Buffer.from(`${JSON.stringify(packagedManifest, null, 2)}\n`) }];
-for (const f of files) if (f !== "manifest.json") entries.push({ name: f, data: readFileSync(resolve(dist, f)) });
+const folder = unpacked ? `NyoDriveDown-${manifest.version}/` : "";
+const entries = [{ name: `${folder}manifest.json`, data: Buffer.from(`${JSON.stringify(packagedManifest, null, 2)}\n`) }];
+for (const f of files) if (f !== "manifest.json") entries.push({ name: `${folder}${f}`, data: readFileSync(resolve(dist, f)) });
+if (unpacked) {
+  const startHere = [
+    `NyoDriveDown ${manifest.version} - install in 2 minutes`,
+    "",
+    "1. Unzip this file (right-click, Extract All). Put the unzipped folder somewhere permanent, for example",
+    "   Documents. Chrome reads the extension from there every time it starts, so do not delete or move it later.",
+    "2. In Chrome, type chrome://extensions in the address bar and press Enter.",
+    "3. Turn on Developer mode (switch at the top right).",
+    "4. Click Load unpacked and choose the folder named NyoDriveDown-" + manifest.version + ".",
+    "   It is the folder that has manifest.json directly inside it. If you see only another folder when you open it,",
+    "   go one level deeper.",
+    "5. Click the puzzle-piece icon in the Chrome toolbar and pin NyoDriveDown.",
+    "",
+    "Then open a folder on drive.google.com. A small NyoDriveDown panel appears at the bottom right.",
+    "Full guide: https://github.com/TheVinzo1/nyo-drive-downloader#readme",
+    "",
+  ].join("\r\n");
+  entries.push({ name: "START-HERE.txt", data: Buffer.from(startHere) });
+}
 
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -164,11 +189,11 @@ const zip = Buffer.concat([...chunks, ...central, end]);
 
 const outDir = resolve(root, "release");
 mkdirSync(outDir, { recursive: true });
-const outFile = resolve(outDir, `nyodrivedown-${manifest.version}.zip`);
+const outFile = resolve(outDir, `nyodrivedown-${manifest.version}${unpacked ? "-load-unpacked" : ""}.zip`);
 rmSync(outFile, { force: true });
 writeFileSync(outFile, zip);
 
-console.log(`\nWeb Store package: ${relative(root, outFile)}  (${(zip.length / 1024).toFixed(1)} KB, ${entries.length} files)`);
+console.log(`\n${unpacked ? "Load-unpacked package" : "Web Store package"}: ${relative(root, outFile)}  (${(zip.length / 1024).toFixed(1)} KB, ${entries.length} files)`);
 for (const e of entries) console.log(`  ${e.name}  ${e.data.length} bytes`);
 console.log(`  sha256 ${createHash("sha256").update(zip).digest("hex")}`);
-console.log(`  version ${manifest.version}, "key" ${"key" in packagedManifest ? "KEPT" : "removed"} from the packaged manifest${"key" in source && !keepKey ? " (still in your manifest.json for local use)" : ""}`);
+console.log(`  version ${manifest.version}, "key" ${"key" in packagedManifest ? "KEPT in" : "removed from"} the packaged manifest${"key" in source && !keepKey ? " (still in your manifest.json for local use)" : ""}`);

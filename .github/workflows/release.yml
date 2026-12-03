@@ -1,0 +1,86 @@
+name: Release
+
+# Push a tag like v0.2.0 (see RELEASING.md). The workflow checks the tag matches the version in
+# manifest.json and package.json, runs the checks, builds the "Load unpacked" zip, proves it loads in
+# Chromium, and publishes a GitHub Release with the zip attached.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Tag must match the extension version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          manifest=$(node -p "require('./manifest.json').version")
+          pkg=$(node -p "require('./package.json').version")
+          echo "tag=$TAG manifest.json=$manifest package.json=$pkg"
+          if [ "$manifest" != "$pkg" ]; then
+            echo "::error::manifest.json ($manifest) and package.json ($pkg) have different versions."
+            exit 1
+          fi
+          if [ "$TAG" != "v$manifest" ]; then
+            echo "::error::Tag $TAG does not match version $manifest. Delete the tag, fix the versions, and tag again (RELEASING.md)."
+            exit 1
+          fi
+          echo "VERSION=$manifest" >> "$GITHUB_ENV"
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      - name: Build the Load unpacked zip
+        run: npm run package:unpacked
+
+      - name: Check the zip loads in Chromium
+        run: |
+          npx playwright-core install --with-deps chromium
+          npm run verify:unpacked
+
+      - name: Write checksum and release notes
+        run: |
+          cd release
+          sha256sum "nyodrivedown-${VERSION}-load-unpacked.zip" > "nyodrivedown-${VERSION}-load-unpacked.zip.sha256"
+          cat > ../release-notes.md <<NOTES
+          ## Install (Windows, Mac or Linux, no Node or building needed)
+
+          1. Download **nyodrivedown-${VERSION}-load-unpacked.zip** below (under Assets).
+          2. Unzip it and keep the folder somewhere permanent, for example Documents.
+          3. In Chrome open \`chrome://extensions\` and turn on **Developer mode** (top right).
+          4. Click **Load unpacked** and pick the **NyoDriveDown-${VERSION}** folder (the one with \`manifest.json\` inside).
+          5. Click the puzzle-piece icon in the toolbar and pin NyoDriveDown.
+
+          Updating from an older version: see [Update to a new version](https://github.com/${GITHUB_REPOSITORY}#update-to-a-new-version).
+          Full guide: [README](https://github.com/${GITHUB_REPOSITORY}#readme).
+
+          NOTES
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          zip="release/nyodrivedown-${VERSION}-load-unpacked.zip"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$zip" "$zip.sha256" --clobber
+          else
+            gh release create "$TAG" "$zip" "$zip.sha256" \
+              --title "NyoDriveDown ${VERSION}" \
+              --notes-file release-notes.md \
+              --generate-notes \
+              --verify-tag
+          fi

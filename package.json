@@ -7,7 +7,9 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "package": "node scripts/package.mjs",
+    "package:unpacked": "node scripts/package.mjs --unpacked",
     "verify:package": "node scripts/smoke/verify-package.mjs",
+    "verify:unpacked": "node scripts/smoke/verify-package.mjs --unpacked",
     "store-assets": "node scripts/store-assets.mjs",
     "build:e2e": "node scripts/build.mjs --e2e",
     "typecheck": "tsc --noEmit",

@@ -1,5 +1,9 @@
 # NyoDriveDown - setup for beginners
 
+> **Just want to use it?** You do not need to build anything. Download the ready-made zip from the
+> [latest release](https://github.com/TheVinzo1/nyo-drive-downloader/releases/latest) and follow "Install in 2 minutes" in the [README](README.md). This file is for
+> building from source and for the optional API mode.
+
 **Cookie mode (the default) needs no Google setup at all.** Build the extension, load it into Chrome, and be
 signed in to Google Drive in that Chrome profile. NyoDriveDown then uses the same Google session that your
 Drive tab uses: no Google Cloud project, no OAuth client, no sign-in window. Plan for about 5 minutes.
