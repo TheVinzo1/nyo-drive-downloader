@@ -7,13 +7,13 @@
  * another Polar organization unlocking NyoDriveDown. While this is still the placeholder, the license gate
  * switches itself off, because no real key could be checked.
  */
-export const POLAR_ORGANIZATION_ID = "REPLACE_WITH_POLAR_ORGANIZATION_ID";
+export const POLAR_ORGANIZATION_ID = "76023dac-513a-4229-b6ab-72b39b4f9478";
 
 /**
  * The ID of the License Keys benefit you attached to the NyoDriveDown product (Polar: Catalog, Benefits, open it,
  * copy the ID from its page or URL). Stops a key for another product of yours unlocking NyoDriveDown.
  */
-export const POLAR_BENEFIT_ID = "REPLACE_WITH_POLAR_LICENSE_BENEFIT_ID";
+export const POLAR_BENEFIT_ID = "4f9574e6-f04a-44ac-a98f-f4fda644e2dd";
 
 /**
  * How many computers one key may be activated on is set in Polar, not here: open the benefit and turn on
@@ -34,7 +34,7 @@ export const OFFLINE_GRACE_DAYS = 14;
 export const RETRY_AFTER_FAILURE_HOURS = 1;
 
 /** Shown as a "Get a license" link in the activation prompt when it is not empty. Put your Polar checkout URL here. */
-export const PURCHASE_URL = "";
+export const PURCHASE_URL = "https://buy.polar.sh/polar_cl_wD7HXAo1756914YYCpbOkkc51swxXWKDxo5Hp0ps9jr";
 
 /** Sent as the Polar-Version header. Pinned so a Polar API change cannot silently change what the extension sends. */
 export const POLAR_API_VERSION = "2026-10";

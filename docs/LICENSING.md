@@ -4,20 +4,22 @@ For the owner. Plain steps, exact clicks, and an honest note on what this does a
 
 > **Short version.** Scanning stays free. Starting a download needs a license key that Polar verifies. There is no
 > server of ours and no secret in the extension: it calls Polar's public customer-portal license endpoints at
-> `api.polar.sh`. You fill in **two values** (Polar organization ID and license-key benefit ID) in **one file**
-> (`src/lib/license-config.ts`), build, and sell. Launch price: **$5**.
+> `api.polar.sh`. The two values it needs (Polar organization ID and license-key benefit ID) live in **one file**
+> (`src/lib/license-config.ts`) and are **already filled in** for this shop, together with the checkout link. Launch
+> price: **$5**.
 
-> **Status (3 Dec 2026): Polar submission paused.** Polar's account review rejected the product with "Use case not
-> supported: this is still a third-party content downloader for Google Drive, which is not allowed." Nothing was
-> changed on Polar, and the product name and description in this repo are unchanged for now. A rename to
-> "Nyo Drive Assistant" is planned as a separate change after the open PRs merge. Until a seller account is approved
-> (on Polar or elsewhere), the code below works and is tested against a fake Polar, but section 3 cannot be completed
-> and nothing can be sold. The gate is ungated by default only when the IDs are placeholders, so this PR is safe to
-> merge as is. If Polar stays closed to this product, the provider-specific parts are small: `src/lib/license.ts` (the
-> three HTTP calls and response parsing), `src/lib/license-config.ts`, the host permission in `manifest.json`, the
-> ID checks in `scripts/license-flag.mjs` and `scripts/build.mjs`, and the wording in `src/sidepanel/license-ui.ts`.
-> The gate, the 7-day re-check and grace, the runtime, the build flag and the tests of that logic are not tied to
-> Polar.
+> **Status (3 Dec 2026): Polar product set up, IDs filled in.** The owner created the product and the License Keys
+> benefit on Polar, and `src/lib/license-config.ts` now holds the real organization ID, benefit ID and checkout link,
+> so builds are **gated for real** and `npm run package` no longer stops on placeholders. Background: Polar's account
+> review had earlier rejected the product with "Use case not supported: this is still a third-party content
+> downloader for Google Drive, which is not allowed." Nothing in this repo has been confirmed against Polar's final
+> decision, so treat section 6 (test with a real key) as the gate before you tell anyone to buy. The product name and
+> description in this repo are unchanged; a rename to "Nyo Drive Assistant" is planned as a separate change after the
+> open PRs merge. If Polar stays closed to this product, the provider-specific parts are small: `src/lib/license.ts`
+> (the three HTTP calls and response parsing), `src/lib/license-config.ts`, the host permission in `manifest.json`,
+> the ID checks in `scripts/license-flag.mjs` and `scripts/build.mjs`, and the wording in
+> `src/sidepanel/license-ui.ts`. The gate, the 7-day re-check and grace, the runtime, the build flag and the tests of
+> that logic are not tied to Polar.
 
 ## 1. How it works (30 seconds)
 
@@ -46,19 +48,20 @@ cancel of a batch that already started also stay free.
 All in `src/lib/license-config.ts`. Nothing there is secret (these two IDs are not credentials; the extension never
 holds a Polar access token, and never should).
 
-| Value | Default | What to put |
+| Value | Status | What it is |
 |---|---|---|
-| `POLAR_ORGANIZATION_ID` | `REPLACE_WITH_POLAR_ORGANIZATION_ID` | Your Polar organization ID (section 3, step 3). |
-| `POLAR_BENEFIT_ID` | `REPLACE_WITH_POLAR_LICENSE_BENEFIT_ID` | The ID of your **License Keys** benefit (section 3, step 6). Keys from any other benefit are rejected. |
-| `CHECK_INTERVAL_DAYS` | `7` | How often the key is re-checked. |
-| `OFFLINE_GRACE_DAYS` | `14` | Extra days it keeps working when a re-check cannot complete. |
-| `PURCHASE_URL` | `""` | Your Polar checkout link. When set, the prompt shows a "Get a license" link. |
+| `POLAR_ORGANIZATION_ID` | **Filled in** (`76023dac-513a-4229-b6ab-72b39b4f9478`) | Your Polar organization ID. |
+| `POLAR_BENEFIT_ID` | **Filled in** (`4f9574e6-f04a-44ac-a98f-f4fda644e2dd`) | The ID of your **License Keys** benefit. Keys from any other benefit are rejected. |
+| `PURCHASE_URL` | **Filled in** (`https://buy.polar.sh/polar_cl_wD7HXAo1756914YYCpbOkkc51swxXWKDxo5Hp0ps9jr`) | Your Polar checkout link. The prompt shows a "Get a license" link to it. |
+| `CHECK_INTERVAL_DAYS` | `7` (default, optional) | How often the key is re-checked. |
+| `OFFLINE_GRACE_DAYS` | `14` (default, optional) | Extra days it keeps working when a re-check cannot complete. |
 
 The device limit is **not** in the code: it is the benefit's **Limit Activations** setting in Polar (section 3), so
 you can change it without rebuilding, and the change applies to keys already sold.
 
-Until the two IDs are changed, the gate switches itself off (no real key could verify, and a build nobody can unlock
-helps nobody). `npm run package` **refuses** to build a release in that state, so it cannot ship by accident.
+If any ID is ever missing or set back to its `REPLACE_WITH_...` placeholder, the gate switches itself off (no real key
+could verify, and a build nobody can unlock helps nobody). `npm run package` **refuses** to build a release in that
+state, so it cannot ship by accident.
 
 Also in the manifest: one host permission, `https://api.polar.sh/*`. Justification for the Chrome Web Store form:
 *"Used only to verify a customer's license key with Polar's public license-key API (activate, validate and deactivate
@@ -67,6 +70,10 @@ disclose that the license key is sent to Polar for verification; it is not sold,
 server of ours.
 
 ## 3. Set up Polar (exact clicks)
+
+Steps 1-7 are **done** by the owner (the IDs and checkout link are in section 2). They stay here as a reference and
+as a checklist for what the Polar side must look like: in particular that the benefit has **Limit Activations** on
+(3 suggested) and **Enable user to deactivate instances via Polar** on, and the product is a $5 one-time price.
 
 Polar's screens change now and then; names below match its docs
 ([License Keys benefit](https://polar.sh/docs/features/benefits/license-keys),
