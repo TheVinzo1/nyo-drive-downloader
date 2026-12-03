@@ -1,6 +1,8 @@
-// Proves the Web Store zip really loads: unzips release/nyodrivedown-<version>.zip into a temp folder and
-// loads that folder as an unpacked extension in Chromium (the same files the Store would serve).
-// Run: npm run verify:package   (needs `npx playwright-core install chromium` once)
+// Proves a release zip really loads: unzips it into a temp folder and loads the extension as an unpacked
+// extension in Chromium (the same files the Store, or a person using "Load unpacked", would get).
+// Run: npm run verify:package            checks release/nyodrivedown-<version>.zip (Web Store upload)
+//      npm run verify:unpacked           checks release/nyodrivedown-<version>-load-unpacked.zip (GitHub Release)
+// Needs `npx playwright-core install chromium` once.
 import { chromium } from "playwright-core";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
@@ -10,9 +12,10 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const version = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")).version;
-const zip = resolve(root, "release", `nyodrivedown-${version}.zip`);
+const unpackedZip = process.argv.includes("--unpacked");
+const zip = resolve(root, "release", `nyodrivedown-${version}${unpackedZip ? "-load-unpacked" : ""}.zip`);
 if (!existsSync(zip)) {
-  console.error(`Missing ${zip}. Run: npm run package`);
+  console.error(`Missing ${zip}. Run: npm run ${unpackedZip ? "package:unpacked" : "package"}`);
   process.exit(1);
 }
 
@@ -21,13 +24,26 @@ const ok = (name, cond) => {
   if (!cond) process.exitCode = 1;
 };
 
-const unpacked = mkdtempSync(join(tmpdir(), "nyo-zip-"));
-const extract = process.platform === "win32" ? spawnSync("tar", ["-xf", zip, "-C", unpacked]) : spawnSync("unzip", ["-q", zip, "-d", unpacked]);
+const extracted = mkdtempSync(join(tmpdir(), "nyo-zip-"));
+const extract = process.platform === "win32" ? spawnSync("tar", ["-xf", zip, "-C", extracted]) : spawnSync("unzip", ["-q", zip, "-d", extracted]);
 ok("zip extracts", extract.status === 0);
 
+let unpacked = extracted;
+if (unpackedZip) {
+  const top = readdirSync(extracted).sort();
+  const folderName = "NyoDriveDown";
+  ok("zip holds one extension folder plus START-HERE.txt", top.length === 2 && top.includes(folderName) && top.includes("START-HERE.txt"));
+  ok("manifest.json is not loose at the zip root", !top.includes("manifest.json"));
+  unpacked = join(extracted, folderName);
+  ok("manifest.json is directly inside the extension folder", existsSync(join(unpacked, "manifest.json")));
+}
+
 const manifest = JSON.parse(readFileSync(join(unpacked, "manifest.json"), "utf8"));
-ok("manifest.json is at the zip root", manifest.manifest_version === 3);
-ok('no "key" in the packaged manifest', !("key" in manifest));
+ok(unpackedZip ? "manifest is Manifest V3" : "manifest.json is at the zip root", manifest.manifest_version === 3);
+if (unpackedZip) {
+  const srcKey = JSON.parse(readFileSync(resolve(root, "manifest.json"), "utf8")).key;
+  ok('"key" is kept, so the extension ID is stable', manifest.key === srcKey);
+} else ok('no "key" in the packaged manifest', !("key" in manifest));
 ok("no source maps in the zip", !JSON.stringify(readdirSync(unpacked, { recursive: true })).includes(".map"));
 for (const host of ["https://drive.google.com/*", "https://drive.usercontent.google.com/*", "https://docs.google.com/*", "https://*.googleusercontent.com/*"]) {
   ok(`cookie-mode host permission ${host}`, manifest.host_permissions?.includes(host));
@@ -49,7 +65,8 @@ try {
   }
   ok("service worker starts", !!sw);
   const extId = new URL(sw.url()).host;
-  console.log(`extension ID when loaded from the zip (no key): ${extId}`);
+  console.log(`extension ID when loaded from the zip: ${extId}`);
+  if (unpackedZip) ok("extension ID is the documented one", extId === "ejejfncihjliiopghgcnfopiopddefen");
   const loaded = await sw.evaluate(() => chrome.runtime.getManifest());
   ok(`Chrome accepted the manifest (v${loaded.version})`, loaded.version === version);
 
