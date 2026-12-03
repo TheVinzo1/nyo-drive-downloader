@@ -1,4 +1,5 @@
 import type { DiagnosticsResult } from "./diagnostics";
+import type { LicenseInfo } from "./license-gate";
 import type { ConnectionMode, ItemStatus, QueueSnapshot, ScanProgress, ScanResult, Settings } from "./types";
 
 /** chrome.storage.local key: a folder link the side panel should run diagnostics for when it opens. */
@@ -34,7 +35,12 @@ export type Request =
   | { type: "get-report" }
   | { type: "diagnose"; link: string; realDownload?: boolean }
   /** Opt-in: the raw (sanitized) embeddedfolderview page(s) for this link, to save as a file. */
-  | { type: "save-listing-page"; link: string };
+  | { type: "save-listing-page"; link: string }
+  /** License (see license-gate.ts and docs/LICENSING.md). The key travels only in activate-license, and is never echoed back. */
+  | { type: "get-license" }
+  | { type: "activate-license"; key: string }
+  | { type: "deactivate-license" }
+  | { type: "check-license" };
 
 export interface StateResponse {
   ok: true;
@@ -50,7 +56,9 @@ export type Response =
   | { ok: true; result?: ScanResult | null; link?: string | null; csv?: string; queued?: number; skipped?: number; statuses?: Record<string, ItemStatus> }
   | { ok: true; diagnostics: DiagnosticsResult; report: string }
   | { ok: true; listingFile: { filename: string; text: string } }
-  | { ok: false; error: string };
+  | { ok: true; license: LicenseInfo; notice?: string }
+  /** `code` is set for refusals the UI can act on (e.g. "license-required"). */
+  | { ok: false; error: string; code?: string };
 
 export function send<T extends Response = Response>(req: Request): Promise<T> {
   return chrome.runtime.sendMessage(req) as Promise<T>;

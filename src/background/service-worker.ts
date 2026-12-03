@@ -1,4 +1,5 @@
 import { handleMessage, setPendingLink } from "./messages";
+import { LICENSE_ALARM, ensureLicenseAlarm, onLicenseAlarm } from "./license-runtime";
 import { ALARM_NAME, ensureReady, getQueue, handleDownloadChanged, maintain } from "./queue-runtime";
 import { getScanResult, loadSettings, restoreScanState, saveSettings, scanLink } from "./scan-runner";
 import { getToken } from "./auth";
@@ -11,6 +12,7 @@ import { PENDING_DIAGNOSE_KEY, type Request } from "../lib/messages";
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 void restoreScanState();
 void ensureReady();
+void ensureLicenseAlarm().catch(() => {});
 
 function openPanel(tabId: number | undefined): Promise<void> {
   if (tabId === undefined) return Promise.resolve();
@@ -76,6 +78,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 chrome.downloads.onChanged.addListener((delta) => void handleDownloadChanged(delta));
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM_NAME) void maintain();
+  else if (alarm.name === LICENSE_ALARM) void onLicenseAlarm();
 });
 
 /** Console helpers for testing stages from the service-worker DevTools console. */

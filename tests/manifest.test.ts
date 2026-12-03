@@ -15,6 +15,11 @@ describe("manifest", () => {
     expect(manifest.oauth2.scopes).toEqual(["https://www.googleapis.com/auth/drive.readonly"]);
   });
 
+  it("asks for api.polar.sh (license check) and nothing else new", () => {
+    expect(manifest.host_permissions).toContain("https://api.polar.sh/*");
+    expect(manifest.host_permissions.filter((h: string) => /polar/.test(h))).toEqual(["https://api.polar.sh/*"]);
+  });
+
   it("does not ask for cookie or broad host access", () => {
     expect(manifest.permissions).not.toContain("cookies");
     expect(manifest.host_permissions).not.toContain("<all_urls>");

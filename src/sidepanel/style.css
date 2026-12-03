@@ -166,3 +166,19 @@ h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); di
 .diag .st-fail b { color: var(--danger); }
 .diag .st-warn b { color: #f2c94c; }
 .diag .st-skip { color: var(--muted); }
+
+/* license */
+.license { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 8px; }
+.license-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.license h2, .license-card h2 { margin: 0; font-size: 13px; font-weight: 650; }
+.pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.pill.good { color: var(--accent); border-color: var(--accent); }
+.pill.warn { color: #f2c94c; border-color: #f2c94c; }
+.pill.bad { color: var(--danger); border-color: var(--danger); }
+.license-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 0; }
+.license-facts dt { color: var(--muted); font-size: 12px; }
+.license-facts dd { margin: 0; }
+.license-row { display: flex; gap: 8px; }
+.license-card { display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius); padding: 12px; margin-bottom: 12px; }
+.license-lead { margin: 0; color: var(--muted); }
+.license-link { color: var(--accent); font-size: 12px; }

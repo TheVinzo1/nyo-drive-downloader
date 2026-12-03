@@ -41,6 +41,7 @@
     "https://drive.usercontent.google.com/*",
     "https://docs.google.com/*",
     "https://*.googleusercontent.com/*",
-    "https://www.googleapis.com/*"
+    "https://www.googleapis.com/*",
+    "https://api.polar.sh/*"
   ]
 }
