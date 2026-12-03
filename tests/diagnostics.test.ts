@@ -104,7 +104,11 @@ describe("runDiagnostics", () => {
       { link: LINK },
     );
     expect(r.failedStep).toBe("list");
-    expect(r.steps[3]!.detail).toMatch(/Drive changed its page/);
+    expect(r.steps[3]!.detail).toMatch(/without a file list/);
+    // LINK uses /u/1/, so the second address form was tried as well.
+    expect(r.steps[3]!.detail).toMatch(/also tried \/u\/1\//);
+    expect(r.advice).toMatch(/same account/);
+    expect(r.advice).toMatch(/Save listing page/);
   });
 
   it("explains what Drive sent instead of the file", async () => {

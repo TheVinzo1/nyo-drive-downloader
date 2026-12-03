@@ -9,7 +9,7 @@
 //    an Authorization header. A second run skips everything already downloaded.
 // Exits with code 1 if any check fails.
 import { launch } from "./launch.mjs";
-import { startFakeGoogle, ROOT_ID, BIG, CAP_ID, FAIL_ID } from "./fake-google.mjs";
+import { startFakeGoogle, ROOT_ID, BIG, CAP_ID, FAIL_ID, ACCT2_ID } from "./fake-google.mjs";
 import { existsSync, mkdtempSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -100,6 +100,13 @@ const fake = startFakeGoogle();
   const s = q;
   console.log("    final:", JSON.stringify({ runState: s.runState, counts: s.counts, percent: s.percent, unknownSizes: s.unknownSizes, failed: s.failed }));
   check(paused && resumed, "big file was paused and resumed");
+  if (!(paused && resumed)) {
+    const item = await sw.evaluate(async () => (await chrome.storage.local.get("queue:state"))["queue:state"].items.find((i) => i.name === "big.bin"));
+    console.log("    big.bin queue item:", JSON.stringify(item));
+    console.log("    big.bin requests:", JSON.stringify(fake.log.filter((r) => r.query.includes("fileBigBin01")).map((r) => `${r.host}${r.path}${r.query} range=${r.range}`)));
+    const dls = await sw.evaluate(() => chrome.downloads.search({ limit: 0 }).then((all) => all.filter((d) => /big/.test(d.filename + d.url)).map((d) => ({ id: d.id, state: d.state, mime: d.mime, url: d.url, finalUrl: d.finalUrl, bytes: d.bytesReceived, exists: d.exists, error: d.error }))));
+    console.log("    big.bin Chrome downloads:", JSON.stringify(dls));
+  }
   const disk = Object.fromEntries(walk(downloadDir));
   console.log("    on disk:", JSON.stringify(disk));
   const expect = {
@@ -165,6 +172,28 @@ const fake = startFakeGoogle();
     if (f.runState === "idle" && f.counts.pending + f.counts.active === 0) break;
   }
   check(f.repeatedFailure?.count === 3 && /No access/.test(f.repeatedFailure?.message ?? ""), "three identical no-access failures are reported as a repeated failure", JSON.stringify(f.repeatedFailure));
+  await sw.evaluate(() => globalThis.nyo.queue("cancel")).catch(() => {});
+
+  console.log("\n== a folder only the third account (/u/2/) can see ==");
+  const efvRequests = () => fake.log.filter((r) => /\/embeddedfolderview$/.test(r.path) && r.query.includes(ACCT2_ID)).map((r) => `${r.path}${r.query}`);
+  for (const form of [`https://drive.google.com/drive/u/2/folders/${ACCT2_ID}`, `https://drive.google.com/drive/folders/${ACCT2_ID}?authuser=2`]) {
+    fake.log.length = 0;
+    const rep = await sw.evaluate((l) => globalThis.nyo.diagnose(l), form);
+    check(/Result: every step passed/.test(rep), `diagnostics pass for ${form.replace("https://drive.google.com", "")}`, rep.split("\n").find((l) => /FAIL/.test(l)) ?? "");
+    await sw.evaluate((l) => globalThis.nyo.scan(l), form);
+    const r = await sw.evaluate(async () => (await chrome.storage.local.get("scan:result"))["scan:result"]);
+    check(r.files.length === 2 && r.root.authUser === "2", `scan lists the folder with account 2 for ${form.replace("https://drive.google.com", "")}`, `${r.files.length} files, authUser ${r.root.authUser}`);
+    check(efvRequests().every((u) => /authuser=2/.test(u)), "the listing request carries authuser=2", efvRequests().join(" "));
+  }
+  const noAccount = await sw.evaluate((l) => globalThis.nyo.diagnose(l), `https://drive.google.com/drive/folders/${ACCT2_ID}`);
+  check(/FAIL\s+List the folder.*without a file list.*title "Google Drive - You need access"/.test(noAccount), "with the default account, the listing step explains what came back instead of a list", noAccount.split("\n").find((l) => /List the folder/.test(l)));
+
+  fake.setHonorAuthuserParam(false);
+  fake.log.length = 0;
+  await sw.evaluate((l) => globalThis.nyo.scan(l), `https://drive.google.com/drive/u/2/folders/${ACCT2_ID}`);
+  const viaPrefix = await sw.evaluate(async () => (await chrome.storage.local.get("scan:result"))["scan:result"]);
+  check(viaPrefix.files.length === 2 && efvRequests().some((u) => u.startsWith("/u/2/embeddedfolderview")), "if Drive ignores authuser=, the /u/2/ address is tried and works", efvRequests().join(" "));
+  fake.setHonorAuthuserParam(true);
   await close();
 }
 

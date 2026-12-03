@@ -7,6 +7,7 @@
  */
 import { backoffDelay, DriveApiError } from "./drive-client";
 import type { SuspectFolder } from "./fallback";
+import { describeListingPage, type ListingPage } from "./listing-page";
 import type { DriveReader } from "./scanner";
 import { FOLDER_MIME, GOOGLE_APPS_PREFIX, type DriveFile, type FolderRef } from "./types";
 
@@ -14,9 +15,15 @@ export const DRIVE_ORIGIN = "https://drive.google.com";
 
 const SWITCH_HINT = "Drive changed its page, so cookie mode cannot read this folder. Switch to API mode in Settings.";
 
+const NO_LIST =
+  "Drive's folder page came back without a file list. The signed-in Google account may not be able to open this folder (check the /u/<n>/ in the link), or Drive changed the page. Run diagnostics, or switch to API mode in Settings.";
+
 export class DrivePageError extends Error {
-  constructor(detail: string) {
-    super(`${SWITCH_HINT} (${detail})`);
+  constructor(
+    readonly detail: string,
+    readonly noList = false,
+  ) {
+    super(noList ? `${NO_LIST} (${detail})` : `${SWITCH_HINT} (${detail})`);
     this.name = "DrivePageError";
   }
 }
@@ -72,9 +79,12 @@ function iconMime(block: string): string | undefined {
   }
 }
 
+/** `class="… name …"`: the exact class name, with or without other classes next to it. */
+const classAttr = (name: string) => new RegExp(`class="(?:[^"]*\\s)?${name}(?:\\s[^"]*)?"`);
+
 function parseEntry(block: string): DriveFile | null {
   const hrefMatch = block.match(/<a\s[^>]*href="([^"]+)"/);
-  const titleMatch = block.match(/class="flip-entry-title"[^>]*>([\s\S]*?)<\/div>/);
+  const titleMatch = block.match(new RegExp(`${classAttr("flip-entry-title").source}[^>]*>([\\s\\S]*?)<\\/div>`));
   if (!hrefMatch?.[1] || !titleMatch) return null;
   const href = decodeEntities(hrefMatch[1]);
   const name = decodeEntities(titleMatch[1]!.replace(/<[^>]*>/g, "")).trim();
@@ -102,10 +112,10 @@ function parseEntry(block: string): DriveFile | null {
 export function parseEmbeddedFolderView(html: string): FolderView {
   const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i);
   if (!titleMatch) throw new DrivePageError("no page title");
-  if (!/class="flip-entries"/.test(html)) throw new DrivePageError("no file list on the page");
+  if (!classAttr("flip-entries").test(html)) throw new DrivePageError("no flip-entries list on the page", true);
 
   const starts: number[] = [];
-  const startRe = /<div class="flip-entry"[\s>]/g;
+  const startRe = new RegExp(`<div\\b[^>]*${classAttr("flip-entry").source}`, "g");
   for (let m = startRe.exec(html); m; m = startRe.exec(html)) starts.push(m.index);
 
   const entries: DriveFile[] = [];
@@ -133,6 +143,23 @@ export function folderViewUrl(ref: FolderRef, authUser?: string): string {
   if (ref.resourceKey) params.set("resourcekey", ref.resourceKey);
   if (authUser) params.set("authuser", authUser);
   return `${DRIVE_ORIGIN}/embeddedfolderview?${params}`;
+}
+
+/**
+ * Addresses to try for one folder page. For a numbered account the `/u/N/` path prefix is a second form:
+ * Drive's other legacy pages accept it (drive.google.com/u/0/uc?id=...), and it is unconfirmed whether
+ * embeddedfolderview honours `authuser`, so it is tried when the first form has no file list.
+ */
+export function listingPageUrls(ref: FolderRef, authUser?: string): string[] {
+  const urls = [folderViewUrl(ref, authUser)];
+  if (authUser && /^\d+$/.test(authUser)) urls.push(`${DRIVE_ORIGIN}/u/${authUser}/embeddedfolderview?${new URL(folderViewUrl(ref)).searchParams}`);
+  return urls;
+}
+
+/** Fetch one folder page as it came, for parsing or for "Save listing page". */
+export async function fetchListingPage(deps: Pick<CookieReaderDeps, "fetch" | "sleep" | "maxRetries">, url: string): Promise<ListingPage> {
+  const res = await fetchWithSession(deps, url);
+  return { requestUrl: url, status: res.status, finalUrl: res.url || url, contentType: res.headers.get("content-type") ?? "", html: await res.text() };
 }
 
 /** True when a response ended up on Google's sign-in pages instead of Drive. */
@@ -201,13 +228,31 @@ export class CookieDriveReader implements DriveReader {
       this.cache.delete(ref.id);
       return cached;
     }
-    const res = await fetchWithSession(this.deps, folderViewUrl(ref, this.deps.authUser));
-    if (res.status === 404) {
+    const [first, ...others] = listingPageUrls(ref, this.deps.authUser);
+    const page = await fetchListingPage(this.deps, first!);
+    if (page.status === 404) {
       throw new DriveApiError(404, "notFound", "Folder not found, or the signed-in Google account cannot open it");
     }
-    if (res.status === 403) throw new DriveApiError(403, "forbidden", "The signed-in Google account cannot open this folder");
-    if (!res.ok) throw new DriveApiError(res.status, "", `Drive answered HTTP ${res.status}`);
-    return parseEmbeddedFolderView(await res.text());
+    if (page.status === 403) throw new DriveApiError(403, "forbidden", "The signed-in Google account cannot open this folder");
+    if (page.status < 200 || page.status >= 300) throw new DriveApiError(page.status, "", `Drive answered HTTP ${page.status}`);
+    try {
+      return parseEmbeddedFolderView(page.html);
+    } catch (e) {
+      if (!(e instanceof DrivePageError && e.noList)) throw e;
+      const notes = [describeListingPage(page)];
+      for (const url of others) {
+        const alt = await fetchListingPage(this.deps, url).catch((err: unknown) => err as Error);
+        if (!(alt instanceof Error) && alt.status >= 200 && alt.status < 300) {
+          try {
+            return parseEmbeddedFolderView(alt.html);
+          } catch {
+            /* reported below */
+          }
+        }
+        notes.push(`also tried /u/${this.deps.authUser}/: ${alt instanceof Error ? alt.message : describeListingPage(alt)}`);
+      }
+      throw new DrivePageError(`${e.detail}; ${notes.join("; ")}`, true);
+    }
   }
 
   async getFile(ref: FolderRef): Promise<DriveFile> {

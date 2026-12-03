@@ -548,4 +548,37 @@ describe("persistence and reconcile", () => {
     expect(status(t.q, "c")).toBe("active"); // restarted right away, slot was free
     expect(t.started.filter((s) => s.itemId === "c")).toHaveLength(2);
   });
+
+  // A service worker restart while a web page was being handled left the item "active" on a download
+  // Chrome still listed as complete; reconcile used to mark it done although the file was deleted.
+  it("reconcile runs the completion check, so a web page saved as the file is not counted as done", async () => {
+    const t = setup();
+    t.q.enqueue([item("big"), item("ok")], { ...meta, parallel: 2 });
+    await t.q.start();
+    const [big, ok] = [t.idOf("big"), t.idOf("ok")];
+    const fresh = setup({
+      check: async (it) => (it.id === "big" ? { error: "NYO_VIRUS_SCAN" } : { bytes: 1000 }),
+    });
+    fresh.deps.storage.save(JSON.parse(JSON.stringify(t.q.getState())));
+    const q2 = new DownloadQueue(fresh.deps);
+    await q2.load();
+    await q2.reconcile([
+      { id: big, state: "complete", bytesReceived: 900, url: "https://drive.usercontent.google.com/download?id=big&export=download&confirm=t" },
+      { id: ok, state: "complete", bytesReceived: 1000, url: "https://drive.usercontent.google.com/download?id=ok&export=download&confirm=t" },
+    ]);
+    expect(status(q2, "big")).toBe("pending");
+    expect(q2.getState().items[0]!.error).toMatch(/virus-scan/);
+    expect(status(q2, "ok")).toBe("done");
+    expect(fresh.done).toEqual(["ok"]);
+  });
+
+  it("downloads a file again when its saved copy vanished before the completion check", async () => {
+    const t = setup({ check: async () => ({ error: "NYO_FILE_GONE" }) });
+    t.q.enqueue([item("a")], meta);
+    await t.q.start();
+    await t.complete("a");
+    expect(status(t.q, "a")).toBe("pending");
+    expect(t.q.getState().items[0]!.error).toMatch(/no longer on disk; downloading again/);
+    expect(t.done).toEqual([]);
+  });
 });

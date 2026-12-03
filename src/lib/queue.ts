@@ -105,6 +105,8 @@ function classifyPageCode(code: string): Outcome {
   switch (kind) {
     case "NYO_SIGN_IN":
       return { kind: "auth", message: SIGN_IN_PAUSE };
+    case "NYO_FILE_GONE":
+      return { kind: "retry", message: "The saved file was no longer on disk; downloading again" };
     case "NYO_VIRUS_SCAN":
       return { kind: "retry", message: "Drive showed its virus-scan warning; using its 'Download anyway' link" };
     case "NYO_QUOTA":
@@ -355,29 +357,34 @@ export class DownloadQueue {
     const item = this.state.items[idx]!;
     if (item.status !== "active" || this.finishing.has(delta.id)) return;
     if (delta.state === "complete") {
-      this.finishing.add(delta.id);
-      try {
-        const check = this.deps.checkComplete ? await this.deps.checkComplete(item, delta.id).catch(() => null) : null;
-        if (this.byDownloadId.get(delta.id) !== idx || item.status !== "active") return;
-        if (check?.error) {
-          await this.handleInterrupted(item, idx, check.error);
-          return;
-        }
-        if (check?.bytes !== undefined && check.bytes >= 0) {
-          item.bytesReceived = check.bytes;
-          if (item.sizeUnknown) {
-            item.size = check.bytes;
-            delete item.sizeUnknown;
-          }
-        }
-        this.markDone(item, delta.id);
-      } finally {
-        this.finishing.delete(delta.id);
-      }
+      await this.finishComplete(item, idx, delta.id);
       await this.tick();
       await this.persist(false);
     } else if (delta.state === "interrupted") {
       await this.handleInterrupted(item, idx, delta.error ?? "");
+    }
+  }
+
+  /** Every "complete" goes through checkComplete first: in cookie mode Chrome may have saved a web page. */
+  private async finishComplete(item: QueueItem, idx: number, downloadId: number): Promise<void> {
+    this.finishing.add(downloadId);
+    try {
+      const check = this.deps.checkComplete ? await this.deps.checkComplete(item, downloadId).catch(() => null) : null;
+      if (this.byDownloadId.get(downloadId) !== idx || item.status !== "active") return;
+      if (check?.error) {
+        await this.handleInterrupted(item, idx, check.error);
+        return;
+      }
+      if (check?.bytes !== undefined && check.bytes >= 0) {
+        item.bytesReceived = check.bytes;
+        if (item.sizeUnknown) {
+          item.size = check.bytes;
+          delete item.sizeUnknown;
+        }
+      }
+      this.markDone(item, downloadId);
+    } finally {
+      this.finishing.delete(downloadId);
     }
   }
 
@@ -492,7 +499,7 @@ export class DownloadQueue {
       }
       item.downloadId = d.id;
       this.byDownloadId.set(d.id, idx);
-      if (d.state === "complete") this.markDone(item, d.id);
+      if (d.state === "complete") await this.finishComplete(item, idx, d.id);
       else if (d.state === "interrupted") await this.handleInterrupted(item, idx, d.error ?? "");
       else item.bytesReceived = d.bytesReceived;
     }

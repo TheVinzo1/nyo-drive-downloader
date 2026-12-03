@@ -28,6 +28,9 @@ Prepare: a folder in **My Drive** with a few files, at least one Google Doc, and
    **Also try one real download**, press **Run diagnostics**.
 2. Expected: "Every check passed", with seven PASS lines.
 3. If any line says FAIL: press **Copy report** and send it. That line is exactly where cookie mode breaks.
+   If it fails at "List the folder", also press **Save listing page** and send that file (it contains the file
+   and folder names of this folder, nothing else private). Repeat once with a folder link copied while Drive
+   shows the same `/u/<n>/` account, if you use several Google accounts.
 4. Also open `chrome://extensions` → NyoDriveDown → **service worker** → Console: the same steps appear
    as `[NyoDriveDown] diagnostics:` lines.
 

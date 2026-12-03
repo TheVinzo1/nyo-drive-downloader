@@ -36,7 +36,7 @@ interface Model {
   confirmStart: boolean;
   confirmCancel: boolean;
   notice: string;
-  diag: { link: string; realDownload: boolean; running: boolean; result: DiagnosticsResult | null; report: string; copied: boolean };
+  diag: { link: string; realDownload: boolean; running: boolean; result: DiagnosticsResult | null; report: string; copied: boolean; saving: boolean; saved: string };
 }
 
 const m: Model = {
@@ -57,7 +57,7 @@ const m: Model = {
   confirmStart: false,
   confirmCancel: false,
   notice: "",
-  diag: { link: "", realDownload: false, running: false, result: null, report: "", copied: false },
+  diag: { link: "", realDownload: false, running: false, result: null, report: "", copied: false, saving: false, saved: "" },
 };
 
 async function call<T extends Response = Response>(req: Request): Promise<T> {
@@ -221,6 +221,40 @@ async function runDiagnostics(): Promise<void> {
   scroll.querySelector(".diag")?.scrollIntoView({ block: "start" });
 }
 
+const SAVE_PAGE_NOTE =
+  "Optional, for the developer: saves the Drive folder page cookie mode reads as a file in your Downloads folder. The file contains the names of the files and folders in this folder. Cookies, e-mail addresses and tokens are removed, and nothing is sent anywhere.";
+
+async function saveListingPage(link: string): Promise<void> {
+  m.diag.saving = true;
+  m.diag.saved = "";
+  render();
+  const r = await call({ type: "save-listing-page", link });
+  m.diag.saving = false;
+  if (r.ok && "listingFile" in r) {
+    const url = URL.createObjectURL(new Blob([r.listingFile.text], { type: "text/html" }));
+    try {
+      await chrome.downloads.download({ url, filename: r.listingFile.filename, conflictAction: "uniquify", saveAs: false });
+      m.diag.saved = `Saved ${r.listingFile.filename} in your Downloads folder. It contains file and folder names; send it only if you want to.`;
+    } catch (e) {
+      m.diag.saved = `Could not save the page: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }
+  } else m.diag.saved = `Could not save the page: ${r.ok ? "no answer" : r.error}`;
+  render();
+}
+
+function savePageBlock(link: string): HTMLElement {
+  const d = m.diag;
+  return h(
+    "div",
+    { class: "save-page" },
+    h("div", { class: "actions-row" }, h("button", { class: "btn small", disabled: d.saving || !link, onclick: () => void saveListingPage(link) }, d.saving ? "Saving…" : "Save listing page")),
+    h("p", { class: "hint" }, SAVE_PAGE_NOTE),
+    d.saved ? h("p", { class: d.saved.startsWith("Could not") ? "error" : "hint", role: "status" }, d.saved) : null,
+  );
+}
+
 function openDiagnostics(link = m.link): void {
   m.view = "settings";
   m.diag.link = link;
@@ -297,6 +331,7 @@ function scanView(): Node[] {
       m.linkError ? h("p", { class: "error", role: "alert" }, m.linkError) : null,
       !m.linkError && m.scan.status === "error" && m.scan.error ? h("p", { class: "error", role: "alert" }, m.scan.error) : null,
       !m.linkError && m.scan.status === "error" ? fallbackActions(m.scan.mode ?? m.settings.mode) : null,
+      !m.linkError && m.scan.status === "error" && /without a file list/.test(m.scan.error ?? "") ? savePageBlock(m.link.trim()) : null,
     ),
   );
 
@@ -661,6 +696,7 @@ function diagnosticsSection(): HTMLElement {
           !r ? h("p", { class: "error" }, d.report) : null,
         )
       : null,
+    savePageBlock((d.link || m.link).trim()),
   );
 }
 

@@ -120,7 +120,9 @@ export async function runDiagnostics(deps: DiagnosticsDeps, input: { link: strin
     for await (const page of reader.listChildren(parsed)) entries.push(...page);
   } catch (e) {
     const advice =
-      e instanceof DrivePageError
+      e instanceof DrivePageError && e.noList
+        ? `Open the folder in Drive with the same account (the address must have the same /u/<n>/ as the link you tested). If it opens there, press "Save listing page" below and send that file to the developer (it contains file names), or switch to API mode in Settings (SETUP.md, Optional backup mode).`
+        : e instanceof DrivePageError
         ? "Drive changed the page cookie mode reads. Switch to API mode in Settings (SETUP.md, Optional backup mode) and tell the developer."
         : e instanceof DriveApiError && e.status === 404
           ? `Drive says the folder does not exist for this account. Check that the signed-in account can open it in Drive, and that the link has the right /u/<n>/ for that account. ${API_HINT}`
