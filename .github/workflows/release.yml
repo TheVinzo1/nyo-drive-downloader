@@ -50,6 +50,7 @@ jobs:
         run: |
           npx playwright-core install --with-deps chromium
           npm run verify:unpacked
+          npm run verify:update
 
       - name: Write checksum and release notes
         run: |
@@ -61,10 +62,10 @@ jobs:
           1. Download **nyodrivedown-${VERSION}-load-unpacked.zip** below (under Assets).
           2. Unzip it and keep the folder somewhere permanent, for example Documents.
           3. In Chrome open \`chrome://extensions\` and turn on **Developer mode** (top right).
-          4. Click **Load unpacked** and pick the **NyoDriveDown-${VERSION}** folder (the one with \`manifest.json\` inside).
+          4. Click **Load unpacked** and pick the **NyoDriveDown** folder (the one with \`manifest.json\` inside).
           5. Click the puzzle-piece icon in the toolbar and pin NyoDriveDown.
 
-          Updating from an older version: see [Update to a new version](https://github.com/${GITHUB_REPOSITORY}#update-to-a-new-version).
+          Updating from an older version: copy the new **NyoDriveDown** folder contents over your old one, then click **Reload** on the extension in \`chrome://extensions\`. Your settings and history are kept. Details: [Update to a new version](https://github.com/${GITHUB_REPOSITORY}#update-to-a-new-version).
           Full guide: [README](https://github.com/${GITHUB_REPOSITORY}#readme).
 
           NOTES

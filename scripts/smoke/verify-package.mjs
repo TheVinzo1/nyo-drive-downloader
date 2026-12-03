@@ -31,7 +31,7 @@ ok("zip extracts", extract.status === 0);
 let unpacked = extracted;
 if (unpackedZip) {
   const top = readdirSync(extracted).sort();
-  const folderName = `NyoDriveDown-${version}`;
+  const folderName = "NyoDriveDown";
   ok("zip holds one extension folder plus START-HERE.txt", top.length === 2 && top.includes(folderName) && top.includes("START-HERE.txt"));
   ok("manifest.json is not loose at the zip root", !top.includes("manifest.json"));
   unpacked = join(extracted, folderName);

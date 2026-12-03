@@ -2,7 +2,8 @@
 //
 //   npm run package:unpacked                 the zip for people who "Load unpacked" (GitHub Releases):
 //                                            release/nyodrivedown-<version>-load-unpacked.zip. The built extension sits in one
-//                                            folder (NyoDriveDown-<version>/) next to START-HERE.txt. "key" is kept, so the
+//                                            folder (NyoDriveDown/, the same name every version, so an update can be copied over the old folder)
+//                                            next to START-HERE.txt. "key" is kept, so the
 //                                            extension ID is the same from version to version (API mode needs that).
 //   npm run package                          production build + zip. A placeholder client_id is allowed: cookie mode
 //                                            (the default) needs no OAuth client; only the optional API mode does.
@@ -102,23 +103,28 @@ if (clientId === PLACEHOLDER_CLIENT_ID) {
 }
 
 // 5. Write the zip.
-const folder = unpacked ? `NyoDriveDown-${manifest.version}/` : "";
+const folder = unpacked ? "NyoDriveDown/" : "";
 const entries = [{ name: `${folder}manifest.json`, data: Buffer.from(`${JSON.stringify(packagedManifest, null, 2)}\n`) }];
 for (const f of files) if (f !== "manifest.json") entries.push({ name: `${folder}${f}`, data: readFileSync(resolve(dist, f)) });
 if (unpacked) {
   const startHere = [
     `NyoDriveDown ${manifest.version} - install in 2 minutes`,
     "",
-    "1. Unzip this file (right-click, Extract All). Put the unzipped folder somewhere permanent, for example",
+    "1. Unzip this file (right-click, Extract All). Move the folder named NyoDriveDown somewhere permanent, for example",
     "   Documents. Chrome reads the extension from there every time it starts, so do not delete or move it later.",
     "2. In Chrome, type chrome://extensions in the address bar and press Enter.",
     "3. Turn on Developer mode (switch at the top right).",
-    "4. Click Load unpacked and choose the folder named NyoDriveDown-" + manifest.version + ".",
+    "4. Click Load unpacked and choose the folder named NyoDriveDown.",
     "   It is the folder that has manifest.json directly inside it. If you see only another folder when you open it,",
     "   go one level deeper.",
     "5. Click the puzzle-piece icon in the Chrome toolbar and pin NyoDriveDown.",
     "",
     "Then open a folder on drive.google.com. A small NyoDriveDown panel appears at the bottom right.",
+    "",
+    "To update later: unzip the new version, copy everything inside its NyoDriveDown folder into your old NyoDriveDown",
+    "folder (choose Replace), then click the round Reload arrow on the NyoDriveDown card in chrome://extensions.",
+    "Your settings and history are kept.",
+    "",
     "Full guide: https://github.com/TheVinzo1/nyo-drive-downloader#readme",
     "",
   ].join("\r\n");

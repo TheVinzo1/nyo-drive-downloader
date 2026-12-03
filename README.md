@@ -76,12 +76,12 @@ You do not need Node.js, a terminal, or any build step. You need Google Chrome (
 
 1. **Download the zip.** Open the [latest release](https://github.com/TheVinzo1/nyo-drive-downloader/releases/latest) and, under **Assets**, click
    **`nyodrivedown-<version>-load-unpacked.zip`**. (Ignore "Source code" files. You do not need them.)
-2. **Unzip it.** Right-click the zip and choose **Extract All**. Move the unzipped folder somewhere it can
-   stay, for example your Documents folder. Chrome reads the extension from that folder every time it starts,
-   so do not delete or move it later.
+2. **Unzip it.** Right-click the zip and choose **Extract All**. Move the folder named **`NyoDriveDown`**
+   somewhere it can stay, for example your Documents folder. Chrome reads the extension from that folder every
+   time it starts, so do not delete or move it later. (You will reuse this same folder when you update.)
 3. **Open Chrome's extension page.** Type `chrome://extensions` in the address bar and press Enter.
 4. **Turn on Developer mode.** The switch is at the top right.
-5. **Click Load unpacked.** Pick the folder named **`NyoDriveDown-<version>`**. It is the one that has
+5. **Click Load unpacked.** Pick the folder named **`NyoDriveDown`**. It is the one that has
    `manifest.json` directly inside it. If you open your pick and only see another folder, go one level
    deeper.
 6. **Pin it.** Click the puzzle-piece icon in the Chrome toolbar, then the pin next to NyoDriveDown.
@@ -146,6 +146,7 @@ Both panels show the same scan and the same downloads, so you can use either one
 | "No access, or the owner turned off downloads for viewers" | The owner blocked downloading. Neither mode can get around that. Ask the owner. |
 | "Drive quota hit, retry later" | Google limits very heavy downloads per file and per day. Wait (often up to 24 hours), then press **Retry failed**. |
 | Chrome asks where to save every file | Turn off "Ask where to save each file before downloading" in Chrome Settings, Downloads. |
+| NyoDriveDown looks greyed out or says it is turned off | Developer mode is off. On `chrome://extensions`, turn on the **Developer mode** switch at the top right. |
 | The extension is gone after restarting Chrome | You moved or deleted the unzipped folder. Put it back, or unzip again and use **Load unpacked** once more. |
 | Diagnostics fail at "Site access for the extension" | On `chrome://extensions`, open NyoDriveDown **Details**, then **Site access**, and allow the listed sites. |
 
@@ -154,14 +155,21 @@ More detail on every message is in [SETUP.md](SETUP.md).
 ## Update to a new version
 
 1. Download the new `nyodrivedown-<version>-load-unpacked.zip` from the [latest release](https://github.com/TheVinzo1/nyo-drive-downloader/releases/latest)
-   and unzip it next to the old folder.
-2. Make sure no download is running. On `chrome://extensions`, click **Remove** on the old NyoDriveDown card.
-3. Click **Load unpacked** and pick the new `NyoDriveDown-<version>` folder.
-4. Pin it again if the icon is missing from the toolbar.
-5. You can delete the old folder now.
+   and unzip it anywhere (for example your Downloads folder).
+2. Make sure no download is running.
+3. Open the new **`NyoDriveDown`** folder and select everything inside it (press Ctrl+A), then copy.
+4. Open the **`NyoDriveDown`** folder you installed before (the one you picked with **Load unpacked**). Paste,
+   and choose **Replace the files in the destination** when Windows asks.
+5. Open `chrome://extensions` and click the round **Reload** arrow on the NyoDriveDown card.
+6. Press F5 on any open Google Drive tab, so the tab picks up the new version.
 
-Removing the old version also clears its saved settings and download history, so set the options you changed
-in Settings again.
+That is all. Your settings, download history and the list of files you already downloaded are kept, because
+the extension keeps the same ID and stays in the same folder.
+
+**If that does not work** (for example you lost the old folder), remove and add it again: on
+`chrome://extensions` click **Remove** on the NyoDriveDown card, then **Load unpacked** and pick the new
+`NyoDriveDown` folder. Removing the extension clears its saved settings and download history, so you will
+need to set your options again.
 
 Chrome does not update extensions loaded this way on its own. Check the releases page now and then, or ask
 whoever sent you this link.
