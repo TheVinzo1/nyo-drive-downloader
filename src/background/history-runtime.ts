@@ -19,7 +19,16 @@ let last = { id: "", at: 0, status: "", bad: -1 };
  * Keep the history record of the queue's batch up to date. While a batch runs this writes at most
  * every few seconds; every change of status is written at once, and a finish or stall notifies once.
  */
-export async function recordBatch(s: QueueState, opts: { force?: boolean } = {}): Promise<void> {
+export function recordBatch(s: QueueState, opts: { force?: boolean } = {}): Promise<void> {
+  // One at a time: overlapping calls (panel polls, alarms, download events) would each read the record
+  // before any of them saved `notified`, and each would show the same notification.
+  const run = chain.then(() => recordBatchNow(s, opts));
+  chain = run.catch(() => {});
+  return run;
+}
+let chain: Promise<unknown> = Promise.resolve();
+
+async function recordBatchNow(s: QueueState, opts: { force?: boolean }): Promise<void> {
   const now = Date.now();
   if (!s.batchId || s.items.length === 0) return;
   const prev = await history.get(s.batchId);
