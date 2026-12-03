@@ -648,7 +648,7 @@ describe("batch identity and interrupted batches", () => {
     expect(t.started.filter((s) => s.itemId === "c")).toHaveLength(1);
   });
 
-  it("Resume continues the cut-off download, starts the waiting files and never restarts finished ones", async () => {
+  it("Resume after a restart starts the cut-off download again (Chrome would lose its folder), starts the waiting files and never restarts finished ones", async () => {
     const t = setup();
     t.q.enqueue(["a", "b", "c", "d"].map((id) => item(id)), { ...meta, parallel: 2 });
     await t.q.start();
@@ -656,7 +656,10 @@ describe("batch identity and interrupted batches", () => {
     await t.q.markInterrupted("Chrome restarted");
     const b = t.idOf("b");
     await t.q.resume();
-    expect(t.downloads.resume).toHaveBeenCalledWith(b);
+    expect(t.downloads.resume).not.toHaveBeenCalled();
+    expect(t.downloads.discard).toHaveBeenCalledWith(b);
+    expect(t.started.filter((s) => s.itemId === "b")).toHaveLength(2);
+    expect(t.q.getState().items[1]!.attempts).toBe(0);
     expect(t.q.snapshot().interrupted).toBeFalsy();
     expect(t.q.snapshot().pauseReason).toBeUndefined();
     expect(t.q.getState().runState).toBe("running");
@@ -664,11 +667,22 @@ describe("batch identity and interrupted batches", () => {
     expect(status(t.q, "a")).toBe("done");
   });
 
-  it("Resume restarts a cut-off download that Chrome can no longer resume, without using a retry", async () => {
+  it("a plain Pause then Resume (no restart) still resumes the live download in place", async () => {
     const t = setup();
     t.q.enqueue(["a", "b"].map((id) => item(id)), { ...meta, parallel: 2 });
     await t.q.start();
-    await t.q.markInterrupted("Chrome restarted");
+    const a = t.idOf("a");
+    await t.q.pause();
+    await t.q.resume();
+    expect(t.downloads.resume).toHaveBeenCalledWith(a);
+    expect(t.started.filter((s) => s.itemId === "a")).toHaveLength(1);
+  });
+
+  it("Resume restarts a download that Chrome can no longer resume, without using a retry", async () => {
+    const t = setup();
+    t.q.enqueue(["a", "b"].map((id) => item(id)), { ...meta, parallel: 2 });
+    await t.q.start();
+    await t.q.pause();
     t.downloads.resume.mockRejectedValueOnce(new Error("not resumable"));
     await t.q.resume();
     expect(t.started.filter((s) => s.itemId === "a")).toHaveLength(2);

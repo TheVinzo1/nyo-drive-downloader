@@ -89,6 +89,7 @@ await root.getByRole("tab", { name: /Videos/ }).click();
 await root.getByLabel("Select Summit.mp4").uncheck();
 ok("unchecking a file updates the button", (await root.locator(".btn.primary").innerText()) === "Download selected (5)", await root.locator(".btn.primary").innerText());
 await root.locator(".search").fill("sun");
+await page.waitForTimeout(400);
 ok("name filter narrows the list", (await root.locator(".list .item").count()) === 1);
 await root.locator(".search").fill("");
 // Typing in the panel must not reach Drive's own keyboard shortcuts.

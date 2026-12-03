@@ -7,7 +7,7 @@ import { SelectionModel } from "../lib/selection-model";
 import { buildTree, type TreeNode } from "../lib/tree";
 import { flattenFolders, type FolderRow } from "../lib/tree-flatten";
 import type { HistoryBatch } from "../lib/history";
-import { createFiltersView, type FiltersView } from "../sidepanel/filters-view";
+import { LARGE_FOLDER, createFiltersView, type FiltersView } from "../sidepanel/filters-view";
 import { historyView } from "../sidepanel/history-view";
 import { h, svg } from "../sidepanel/dom";
 import css from "./panel.css?inline";
@@ -185,10 +185,8 @@ export function createPanel(): Panel {
     query = els.search.value;
     els.viewport.scrollTop = 0;
     window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => {
-      if (listMode() === "select" && filters) filters.setQuery(query);
-      else renderList();
-    }, 120);
+    if (sel && sel.files.length > LARGE_FOLDER) searchTimer = window.setTimeout(renderList, 120);
+    else renderList();
   });
   els.viewport.addEventListener("scroll", () => renderRows(), { passive: true });
   els.spacer.addEventListener("change", (e) => {
@@ -611,7 +609,7 @@ export function createPanel(): Panel {
     const key = [all, tab, query, rev, mode];
     if (key.some((v, i) => v !== rowsKey[i])) {
       rowsKey = key;
-      lastRows = mode === "select" && sel ? all.filter((f) => sel!.passes(f.id)) : filterFiles(all, tab, query);
+      lastRows = mode === "select" && sel ? filterFiles(all.filter((f) => sel!.passes(f.id)), "all", query) : filterFiles(all, tab, query);
     }
     const shownSelected = lastRows.filter((f) => selected.has(f.id)).length;
     els.allBox.checked = lastRows.length > 0 && shownSelected === lastRows.length;

@@ -19,6 +19,8 @@ export interface FiltersOptions {
   onReset?: () => void;
 }
 
+/** Typing is applied at once on ordinary folders; only huge ones wait for a pause in typing. */
+export const LARGE_FOLDER = 5000;
 const SEARCH_DELAY_MS = 120;
 
 /**
@@ -123,7 +125,8 @@ export function createFiltersView(model: SelectionModel, onChange: () => void, o
   let timer: ReturnType<typeof setTimeout> | undefined;
   query.addEventListener("input", () => {
     clearTimeout(timer);
-    timer = setTimeout(apply, SEARCH_DELAY_MS);
+    if (files.length > LARGE_FOLDER) timer = setTimeout(apply, SEARCH_DELAY_MS);
+    else apply();
   });
   for (const el of [minMb, maxMb, from, to]) el.addEventListener("change", apply);
   skipUnknown.addEventListener("change", () => {

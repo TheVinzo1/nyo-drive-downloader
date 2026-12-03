@@ -241,9 +241,13 @@ export class DownloadQueue {
     if (this.state.runState !== "paused") return;
     this.state.runState = "running";
     delete this.state.pauseReason;
+    // Chrome forgets the file name an extension suggested once a download is resumed after a restart,
+    // so the half-saved file would land outside its folder. Start those files again instead.
+    const afterRestart = this.state.interrupted === true;
     delete this.state.interrupted;
     for (const it of this.activeItems()) {
       try {
+        if (afterRestart) throw new Error("restart");
         await this.deps.downloads.resume(it.downloadId!);
       } catch {
         await this.restartWithoutPenalty(it);

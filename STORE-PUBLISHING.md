@@ -240,6 +240,9 @@ Done when cookie mode was merged on top of the packaging work (v0.2.0):
   reads cookies itself; Chrome attaches the session), test instructions (reviewers can test with any Google account).
 - `store-assets/PRIVACY.md` and `store-assets/privacy.html`: describe cookie mode, the Google hosts it contacts, and
   that the token exists only in API mode. Both files have the same text.
+- History and notifications: the manifest now also has the `notifications` permission (desktop message when a batch
+  ends, switchable in Settings); LISTING.md section 5 has its justification block, and PRIVACY.md / privacy.html list
+  the download history (last 50 batches, local only) and the notification. No new host permission.
 - `scripts/package.mjs`: placeholder `client_id` allowed (note only), `--require-client-id` added.
 - The manifest `"key"` did not change.
 - `npm run package` and `npm run verify:package` re-run and pass.

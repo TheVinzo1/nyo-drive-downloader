@@ -123,8 +123,8 @@ function makeCert() {
   return { key: readFileSync(join(dir, "key.pem")), cert: readFileSync(join(dir, "cert.pem")) };
 }
 
-/** `privateRoot`: the root folder needs a session cookie (like a folder shared only with you). */
-export function startFakeGoogle({ port = 8443, privateRoot = true } = {}) {
+/** `privateRoot`: the root folder needs a session cookie (like a folder shared only with you). `chunkDelayMs`: pause between 256 KB chunks of a big file. */
+export function startFakeGoogle({ port = 8443, privateRoot = true, chunkDelayMs = 40 } = {}) {
   const log = [];
   const hits = new Map();
   // Real Drive may or may not honour ?authuser= on embeddedfolderview; the smoke test checks both.
@@ -158,7 +158,7 @@ export function startFakeGoogle({ port = 8443, privateRoot = true } = {}) {
         const chunk = data.subarray(off, off + 256 * 1024);
         off += chunk.length;
         res.write(chunk);
-        setTimeout(pump, 40);
+        setTimeout(pump, chunkDelayMs);
       };
       pump();
     };
