@@ -7,6 +7,18 @@ For the owner. Plain steps, exact clicks, and an honest note on what this does a
 > `api.polar.sh`. You fill in **two values** (Polar organization ID and license-key benefit ID) in **one file**
 > (`src/lib/license-config.ts`), build, and sell. Launch price: **$5**.
 
+> **Status (3 Dec 2026): Polar submission paused.** Polar's account review rejected the product with "Use case not
+> supported: this is still a third-party content downloader for Google Drive, which is not allowed." Nothing was
+> changed on Polar, and the product name and description in this repo are unchanged for now. A rename to
+> "Nyo Drive Assistant" is planned as a separate change after the open PRs merge. Until a seller account is approved
+> (on Polar or elsewhere), the code below works and is tested against a fake Polar, but section 3 cannot be completed
+> and nothing can be sold. The gate is ungated by default only when the IDs are placeholders, so this PR is safe to
+> merge as is. If Polar stays closed to this product, the provider-specific parts are small: `src/lib/license.ts` (the
+> three HTTP calls and response parsing), `src/lib/license-config.ts`, the host permission in `manifest.json`, the
+> ID checks in `scripts/license-flag.mjs` and `scripts/build.mjs`, and the wording in `src/sidepanel/license-ui.ts`.
+> The gate, the 7-day re-check and grace, the runtime, the build flag and the tests of that logic are not tied to
+> Polar.
+
 ## 1. How it works (30 seconds)
 
 1. Someone buys (or is given) the product on Polar. Polar emails the receipt and shows the **license key** in the
