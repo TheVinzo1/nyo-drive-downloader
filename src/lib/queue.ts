@@ -131,6 +131,17 @@ export function urlMentionsFile(url: string | undefined, id: string): boolean {
   return new RegExp(`(?:[?&]id=|/files/|/d/)${esc}(?:[&/?#]|$)`).test(url);
 }
 
+/**
+ * A failed attempt may have been a web page (Drive's virus-scan warning is about 2.6 KB) whose size
+ * Chrome reported. Forget it, so the next attempt learns the real file's size.
+ */
+function forgetDownloadSize(item: QueueItem): void {
+  if (!item.sizeFromDownload) return;
+  item.size = 0;
+  item.sizeUnknown = true;
+  delete item.sizeFromDownload;
+}
+
 export class DownloadQueue {
   private state: QueueState = emptyState();
   private byDownloadId = new Map<number, number>();
@@ -173,7 +184,16 @@ export class DownloadQueue {
 
   enqueue(
     items: QueueItem[],
-    meta: { rootId: string; rootName: string; parallel: number; source?: QueueState["source"]; authUser?: string },
+    meta: {
+      rootId: string;
+      rootName: string;
+      parallel: number;
+      source?: QueueState["source"];
+      authUser?: string;
+      batchId?: string;
+      rootResourceKey?: string;
+      retryOf?: string;
+    },
   ): void {
     this.state = {
       runState: "idle",
@@ -184,8 +204,17 @@ export class DownloadQueue {
     };
     if (meta.source) this.state.source = meta.source;
     if (meta.authUser) this.state.authUser = meta.authUser;
+    if (meta.batchId) this.state.batchId = meta.batchId;
+    if (meta.rootResourceKey) this.state.rootResourceKey = meta.rootResourceKey;
+    if (meta.retryOf) this.state.retryOf = meta.retryOf;
     this.forceRefresh.clear();
     this.rebuildIndexes();
+    void this.persist(true);
+  }
+
+  /** Stop tracking this batch in the history (after the user cleared it); the files stay listed. */
+  forgetBatch(): void {
+    delete this.state.batchId;
     void this.persist(true);
   }
 
@@ -210,12 +239,26 @@ export class DownloadQueue {
     await this.persist(true);
   }
 
+  /** Chrome restarted while this batch was running: park it paused so the user decides when to Resume. */
+  async markInterrupted(reason: string): Promise<void> {
+    if (this.state.runState !== "running") return;
+    this.state.runState = "paused";
+    this.state.interrupted = true;
+    this.state.pauseReason = reason;
+    await this.persist(true);
+  }
+
   async resume(): Promise<void> {
     if (this.state.runState !== "paused") return;
     this.state.runState = "running";
     delete this.state.pauseReason;
+    // Chrome forgets the file name an extension suggested once a download is resumed after a restart,
+    // so the half-saved file would land outside its folder. Start those files again instead.
+    const afterRestart = this.state.interrupted === true;
+    delete this.state.interrupted;
     for (const it of this.activeItems()) {
       try {
+        if (afterRestart) throw new Error("restart");
         await this.deps.downloads.resume(it.downloadId!);
       } catch {
         await this.restartWithoutPenalty(it);
@@ -237,6 +280,7 @@ export class DownloadQueue {
     this.retryIdx = [];
     this.activeCount = 0;
     this.state.runState = "idle";
+    delete this.state.interrupted;
     this.state.finishedAt = this.deps.now();
     await this.persist(true);
   }
@@ -249,6 +293,7 @@ export class DownloadQueue {
         delete it.error;
         delete it.notBefore;
         it.bytesReceived = 0;
+        forgetDownloadSize(it);
         this.retryIdx.push(i);
       }
     });
@@ -377,9 +422,11 @@ export class DownloadQueue {
       }
       if (check?.bytes !== undefined && check.bytes >= 0) {
         item.bytesReceived = check.bytes;
-        if (item.sizeUnknown) {
+        // The file on disk is the truth for a size Chrome reported during the download.
+        if (item.sizeUnknown || item.sizeFromDownload) {
           item.size = check.bytes;
           delete item.sizeUnknown;
+          item.sizeFromDownload = true;
         }
       }
       this.markDone(item, downloadId);
@@ -395,6 +442,7 @@ export class DownloadQueue {
     if (item.sizeUnknown && item.bytesReceived > 0) {
       item.size = item.bytesReceived;
       delete item.sizeUnknown;
+      item.sizeFromDownload = true;
     }
     item.bytesReceived = item.size || item.bytesReceived;
     delete item.error;
@@ -410,6 +458,7 @@ export class DownloadQueue {
     }
     delete item.downloadId;
     item.bytesReceived = 0;
+    forgetDownloadSize(item);
 
     // The slot stays taken while the failure is classified, so the batch cannot look finished early.
     const outcome = await this.classify(item, code);
@@ -487,7 +536,7 @@ export class DownloadQueue {
    * After the service worker restarts, line the queue up with what Chrome actually has:
    * finished downloads become done, live ones keep going, vanished ones are restarted.
    */
-  async reconcile(downloads: ChromeDownloadInfo[]): Promise<void> {
+  async reconcile(downloads: ChromeDownloadInfo[], opts: { keepInterrupted?: boolean } = {}): Promise<void> {
     const byId = new Map(downloads.map((d) => [d.id, d]));
     const matchUrl = (item: QueueItem) => downloads.find((d) => urlMentionsFile(d.url, item.id));
     for (const item of this.activeItems(true)) {
@@ -500,7 +549,8 @@ export class DownloadQueue {
       item.downloadId = d.id;
       this.byDownloadId.set(d.id, idx);
       if (d.state === "complete") await this.finishComplete(item, idx, d.id);
-      else if (d.state === "interrupted") await this.handleInterrupted(item, idx, d.error ?? "");
+      else if (d.state === "interrupted" && !opts.keepInterrupted) await this.handleInterrupted(item, idx, d.error ?? "");
+      else if (d.state === "interrupted") item.bytesReceived = d.bytesReceived;
       else item.bytesReceived = d.bytesReceived;
     }
     await this.tick();
@@ -521,6 +571,7 @@ export class DownloadQueue {
       if (item.sizeUnknown && u.totalBytes !== undefined && u.totalBytes > 0) {
         item.size = u.totalBytes;
         delete item.sizeUnknown;
+        item.sizeFromDownload = true;
       }
     }
     this.recordSample();
@@ -639,6 +690,8 @@ export class DownloadQueue {
     return {
       ...(repeatedFailure ? { repeatedFailure } : {}),
       source: this.state.source ?? "api",
+      ...(this.state.batchId ? { batchId: this.state.batchId } : {}),
+      ...(this.state.interrupted ? { interrupted: true } : {}),
       percent,
       unknownSizes,
       runState: this.state.runState,

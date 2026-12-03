@@ -84,6 +84,18 @@ describe("scanFolder", () => {
     expect(r.files.reduce((n, f) => n + f.size, 0)).toBe(60);
   });
 
+  it("asks Drive for modifiedTime and keeps it as milliseconds when the file has one", async () => {
+    const drive: FakeDrive = {
+      files: { root: folder("root", "Dated") },
+      children: { root: [[file("f1", "a.txt", 1, { modifiedTime: "2026-02-03T04:05:06.000Z" }), file("f2", "b.txt", 1), file("f3", "c.txt", 1, { modifiedTime: "not a date" })]] },
+    };
+    const { client: c, calls } = client(drive);
+    const r = await scanFolder(c, { id: "root" }, DEFAULT_SETTINGS);
+    const byName = Object.fromEntries(r.files.map((x) => [x.name, x.modifiedTime]));
+    expect(byName).toEqual({ "a.txt": Date.parse("2026-02-03T04:05:06.000Z"), "b.txt": undefined, "c.txt": undefined });
+    expect(calls.find((x) => x.url.pathname.endsWith("/files"))!.url.searchParams.get("fields")).toContain("modifiedTime");
+  });
+
   it("follows nextPageToken across several pages", async () => {
     const page = (start: number, n: number) => Array.from({ length: n }, (_, i) => file(`f${start + i}`, `file${start + i}.bin`, 1));
     const drive: FakeDrive = {

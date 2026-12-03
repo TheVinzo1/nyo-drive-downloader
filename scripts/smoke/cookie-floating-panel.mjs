@@ -97,6 +97,8 @@ check((await root.locator('[data-fallback="repeated"]').count()) === 0, "one quo
 const doneRows = await root.locator(".item .st.done").count();
 const saved = await sw.evaluate(() => chrome.downloads.search({ state: "complete" }).then((d) => d.length));
 check(doneRows >= 9 && saved >= 9, "the list marks the downloaded files done", `${doneRows} rows done, ${saved} Chrome downloads complete`);
+const doneSizes = await root.locator(".list .item:has(.st.done) .size").allInnerTexts();
+check(doneSizes.length > 0 && doneSizes.every((s) => s !== "?"), "downloaded files show their real size instead of ?", doneSizes.join(","));
 await page.screenshot({ path: `${shots}/c3-finished.png` });
 await pause(1500);
 

@@ -2,12 +2,16 @@ import { formatBytes, formatEta, formatSpeed, percent } from "../lib/format";
 import { parseFolderLink } from "../lib/folder-link";
 import { PENDING_DIAGNOSE_KEY, send, type Request, type Response, type ScanStateInfo, type StateResponse } from "../lib/messages";
 import { repeatedFailureText, SWITCHED_TO_API, truncationText } from "../lib/fallback";
-import { buildTree, filterFileIds, folderState, selectionStats, summarize, type FilterMode, type TreeNode } from "../lib/tree";
+import { buildTree, summarize, type TreeNode } from "../lib/tree";
+import { SelectionModel } from "../lib/selection-model";
+import type { HistoryBatch } from "../lib/history";
 import type { DiagnosticsResult } from "../lib/diagnostics";
 import type { ConnectionMode, FileKind, QueueSnapshot, ScanResult, Settings } from "../lib/types";
 import { DEFAULT_SETTINGS } from "../lib/settings";
 import { h } from "./dom";
 import { createLicenseUi } from "./license-ui";
+import { createFiltersView, type FiltersView } from "./filters-view";
+import { historyView } from "./history-view";
 
 const app = document.getElementById("app") as HTMLElement;
 
@@ -20,16 +24,17 @@ const CHILD_PAGE = 300;
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 
 interface Model {
-  view: "main" | "settings";
+  view: "main" | "settings" | "history";
   link: string;
   linkError: string;
   scan: ScanStateInfo;
   result: ScanResult | null;
   loadedScanAt: number | undefined;
   tree: TreeNode | null;
-  selected: Set<string>;
-  filterMode: FilterMode;
-  minMb: number;
+  sel: SelectionModel | null;
+  filters: FiltersView | null;
+  history: HistoryBatch[];
+  confirmClearHistory: boolean;
   expanded: Set<string>;
   limits: Map<string, number>;
   queue: QueueSnapshot | null;
@@ -48,9 +53,10 @@ const m: Model = {
   result: null,
   loadedScanAt: undefined,
   tree: null,
-  selected: new Set(),
-  filterMode: "all",
-  minMb: 0,
+  sel: null,
+  filters: null,
+  history: [],
+  confirmClearHistory: false,
   expanded: new Set([""]),
   limits: new Map(),
   queue: null,
@@ -99,21 +105,42 @@ function renderHeader(): void {
   header.replaceChildren(
     new DOMParser().parseFromString(MARK, "image/svg+xml").documentElement,
     h("h1", null, "NyoDriveDown"),
-    h(
-      "button",
-      {
-        class: "link-btn",
-        onclick: () => {
-          m.view = m.view === "main" ? "settings" : "main";
-          render();
-        },
-      },
-      m.view === "main" ? "Settings" : "Back",
-    ),
+    h("button", { class: "link-btn", "aria-pressed": String(m.view === "history"), onclick: () => void goTo(m.view === "history" ? "main" : "history") }, "History"),
+    h("button", { class: "link-btn", "aria-pressed": String(m.view === "settings"), onclick: () => void goTo(m.view === "settings" ? "main" : "settings") }, "Settings"),
   );
 }
 
 // ---------------------------------------------------------------- actions
+
+async function goTo(view: Model["view"]): Promise<void> {
+  m.view = view;
+  m.confirmClearHistory = false;
+  if (view === "history") await refreshHistory();
+  render();
+}
+
+async function refreshHistory(): Promise<void> {
+  const r = await call({ type: "get-history" });
+  if (r.ok && "history" in r && r.history) m.history = r.history;
+}
+
+async function historyAction(req: Request): Promise<void> {
+  const r = await call(req);
+  m.notice = r.ok ? "" : r.error;
+  if (r.ok && req.type === "history-retry-failed") m.view = "main";
+  await refresh();
+  if (m.view === "history") await refreshHistory();
+  render();
+}
+
+/** Load a finished batch's folder into the main view, ready to scan again. */
+async function rerun(b: HistoryBatch): Promise<void> {
+  if (m.queue && m.queue.runState === "idle") await control("clear-queue");
+  m.link = b.link;
+  m.view = "main";
+  m.notice = "";
+  await startScan();
+}
 
 async function startScan(): Promise<void> {
   const parsed = parseFolderLink(m.link);
@@ -141,21 +168,18 @@ async function loadResult(): Promise<void> {
   m.tree = buildTree(r.result.files);
   m.expanded = new Set([""]);
   m.limits = new Map();
-  m.filterMode = "all";
-  m.minMb = 0;
-  m.selected = filterFileIds(r.result.files, { mode: "all", minBytes: 0 });
+  m.sel = new SelectionModel(r.result.files);
+  m.filters = createFiltersView(m.sel, selectionChanged);
   render();
 }
 
-function applyFilter(): void {
-  if (!m.result) return;
-  m.selected = filterFileIds(m.result.files, { mode: m.filterMode, minBytes: Math.max(0, m.minMb) * 1024 * 1024 });
+function selectionChanged(): void {
   m.confirmStart = false;
   render();
 }
 
 async function doStart(): Promise<void> {
-  const r = await call({ type: "start", fileIds: [...m.selected] });
+  const r = await call({ type: "start", fileIds: m.sel ? m.sel.fileIds() : [] });
   m.confirmStart = false;
   if (!r.ok) m.notice = r.error;
   else {
@@ -405,34 +429,14 @@ function resultView(result: ScanResult, tree: TreeNode): Node[] {
   for (const n of [a, b, c]) if (n) notes.push(n);
   if (notes.length) out.push(h("section", { class: "notes" }, ...notes));
 
-  const seg = (mode: FilterMode, label: string) =>
-    h(
-      "button",
-      {
-        "aria-pressed": String(m.filterMode === mode),
-        onclick: () => {
-          m.filterMode = mode;
-          applyFilter();
-        },
-      },
-      label,
-    );
-  const minInput = h("input", { class: "input num", type: "number", min: "0", step: "1", value: String(m.minMb || ""), placeholder: "0", "aria-label": "Minimum file size in megabytes" }) as HTMLInputElement;
-  minInput.addEventListener("change", () => {
-    m.minMb = Number(minInput.value) || 0;
-    applyFilter();
-  });
-  out.push(
-    h(
-      "section",
-      { class: "filters" },
-      h("div", { class: "seg", role: "group", "aria-label": "Quick filters" }, seg("all", "All"), seg("video", "Videos only"), seg("image", "Images only")),
-      h("label", { class: "minsize" }, "Min size", minInput, "MB"),
-    ),
-  );
-  if (m.minMb > 0 && s.total.unknown > 0) out.push(h("p", { class: "hint" }, "Files with an unknown size stay selected, because their size is not known yet."));
+  if (m.filters) {
+    m.filters.update();
+    out.push(m.filters.el);
+  }
 
   out.push(h("section", { class: "tree", role: "tree", "aria-label": "Files and folders" }, ...treeRows(tree)));
+  const nExcluded = m.sel?.excluded.size ?? 0;
+  if (nExcluded > 0) out.push(h("p", { class: "hint" }, `${plural(nExcluded, "folder")} excluded. They stay out when you change the filters; tick one again to bring it back.`));
   return out;
 }
 
@@ -459,24 +463,33 @@ function treeRows(root: TreeNode): Node[] {
 }
 
 function treeRow(node: TreeNode, depth: number): HTMLElement {
-  const state = node.isDir ? folderState(node, m.selected) : m.selected.has(node.file!.id) ? "all" : "none";
+  const sel = m.sel!;
+  const stats = node.isDir ? sel.folderStats(node) : null;
+  const state = stats ? stats.state : sel.selected.has(node.file!.id) ? "all" : "none";
+  const excluded = node.isDir && sel.excluded.has(node.key);
   const box = h("input", {
     type: "checkbox",
     checked: state === "all",
     indeterminate: state === "some",
     "aria-label": `Select ${node.name}`,
     onchange: () => {
-      const ids = node.fileIds;
       const on = state !== "all";
-      for (const id of ids) on ? m.selected.add(id) : m.selected.delete(id);
-      m.confirmStart = false;
-      render();
+      if (node.isDir) sel.toggleFolder(node, on);
+      else sel.toggleFile(node.file!.id, on);
+      selectionChanged();
     },
   });
   const expanded = m.expanded.has(node.key);
+  const dim = !node.isDir && !sel.passes(node.file!.id);
+  let size: string;
+  if (stats) {
+    const shown = stats.selected === stats.total ? stats.total.toLocaleString() : `${stats.selected.toLocaleString()}/${stats.total.toLocaleString()}`;
+    const bytes = stats.selected === 0 ? "" : stats.unknown > 0 && stats.bytes === 0 ? " · ?" : ` · ${formatBytes(stats.bytes)}${stats.unknown > 0 ? "+" : ""}`;
+    size = `${shown}${bytes}`;
+  } else size = node.file!.mode === "export" ? "export" : node.file!.sizeUnknown ? "?" : formatBytes(node.size);
   return h(
     "div",
-    { class: `row ${node.isDir ? "dir" : "file"}`, style: `padding-left:${8 + depth * 14}px`, role: "treeitem", "aria-expanded": node.isDir ? String(expanded) : null },
+    { class: `row ${node.isDir ? "dir" : "file"}${dim ? " dim" : ""}${excluded ? " excluded" : ""}`, style: `padding-left:${8 + depth * 14}px`, role: "treeitem", "aria-expanded": node.isDir ? String(expanded) : null, "data-key": node.key },
     node.isDir
       ? h(
           "button",
@@ -494,17 +507,11 @@ function treeRow(node: TreeNode, depth: number): HTMLElement {
       : h("span", { class: "spacer" }),
     box,
     h("span", { class: "name", title: node.name }, node.name),
-    h(
-      "span",
-      { class: "size num" },
-      node.isDir
-        ? `${node.count.toLocaleString()} · ${node.unknown === node.count ? "?" : formatBytes(node.size)}`
-        : node.file!.mode === "export"
-          ? "export"
-          : node.file!.sizeUnknown
-            ? "?"
-            : formatBytes(node.size),
-    ),
+    excluded ? h("span", { class: "tag" }, "Excluded") : null,
+    h("span", { class: "size num" }, size),
+    node.isDir && !excluded
+      ? h("button", { class: "row-act", title: `Leave ${node.name} out of this download`, "aria-label": `Exclude folder ${node.name}`, onclick: () => { sel.excludeFolder(node); selectionChanged(); } }, "Exclude")
+      : null,
   );
 }
 
@@ -599,6 +606,25 @@ function progressView(q: QueueSnapshot): Node[] {
   return out;
 }
 
+function renderHistory(): void {
+  const q = m.queue;
+  scroll.replaceChildren(
+    ...historyView(m.history, {
+      currentBatchId: q?.batchId,
+      queueBusy: !!q && q.runState !== "idle",
+      confirmClear: m.confirmClearHistory,
+      onResume: () => void historyAction({ type: "resume" }),
+      onRetryFailed: (b) => void historyAction({ type: "history-retry-failed", id: b.id }),
+      onRerun: (b) => void rerun(b),
+      onOpenDownloads: (b) => void call({ type: "open-downloads", query: b.rootName }),
+      onAskClear: () => { m.confirmClearHistory = true; render(); },
+      onClear: () => { m.confirmClearHistory = false; void historyAction({ type: "clear-history" }); },
+      onCancelClear: () => { m.confirmClearHistory = false; render(); },
+    }),
+    ...(m.notice ? [h("p", { class: "banner bad", role: "alert" }, m.notice)] : []),
+  );
+}
+
 function renderSettings(): void {
   const s = m.settings;
   const row = (title: string, desc: string, control: Node) =>
@@ -645,6 +671,7 @@ function renderSettings(): void {
       row("Keep folder structure", "Off puts every file straight into the top folder.", toggle(s.keepStructure, "Keep folder structure", (v) => void saveSettings({ keepStructure: v }))),
       row("Google Docs, Sheets and Slides", "They have no file to download. In API mode exports are limited to 10 MB each.", docs),
       row("Skip already downloaded", "Skip files that are already on disk with the same name (and size, when Drive tells the size).", toggle(s.skipDownloaded, "Skip already downloaded files", (v) => void saveSettings({ skipDownloaded: v }))),
+      row("Notify when a download finishes", "Shows a desktop notification with the number of files saved and failed. It does not open any page.", toggle(s.notify, "Notify when a download finishes", (v) => void saveSettings({ notify: v }))),
       row("Top download folder name", "Folder inside Chrome's download folder. Empty uses the Drive folder's name.", top),
     ),
     h("p", { class: "hint" }, "Connection, folder structure, Google Docs and the top folder name apply to the next scan. Parallel downloads apply right away."),
@@ -711,7 +738,7 @@ function diagnosticsSection(): HTMLElement {
 function renderFooter(): void {
   footer.className = "bar";
   footer.replaceChildren();
-  if (m.view === "settings") {
+  if (m.view === "settings" || m.view === "history") {
     footer.classList.add("hidden");
     return;
   }
@@ -762,7 +789,7 @@ function renderFooter(): void {
     return;
   }
 
-  const sel = selectionStats(m.result.files, m.selected);
+  const sel = m.sel ? m.sel.stats() : { count: 0, bytes: 0, unknown: 0 };
   if (m.confirmStart) {
     footer.append(
       h(
@@ -803,6 +830,7 @@ function render(): void {
   const top = scroll.scrollTop;
   renderHeader();
   if (m.view === "settings") renderSettings();
+  else if (m.view === "history") renderHistory();
   else renderMain();
   renderFooter();
   scroll.scrollTop = top;
@@ -833,14 +861,17 @@ async function refresh(): Promise<void> {
   if (r.scan.status === "done" && r.scan.scannedAt !== m.loadedScanAt && !m.queue) {
     await loadResult();
   }
+  if (m.view === "history") {
+    const before = JSON.stringify(m.history);
+    await refreshHistory();
+    if (JSON.stringify(m.history) !== before && !m.confirmClearHistory) render();
+  }
   const key = JSON.stringify([r.scan, r.queue, r.settings, m.view]);
   if (key !== lastKey) {
     lastKey = key;
-    if (m.view === "main" || m.view === "settings") {
-      // Settings view keeps its own inputs; only rebuild it when the user navigates.
-      if (m.view === "settings") renderFooter();
-      else render();
-    }
+    if (m.view === "main") render();
+    // The settings view keeps its own inputs, and the history view redraws from the history itself.
+    else renderFooter();
   }
 }
 

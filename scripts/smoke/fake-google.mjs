@@ -96,7 +96,7 @@ const folderPage = (f) =>
   `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(f.title)}</title></head><body><div id="folder-view"><div class="flip-entries" role="list">${f.entries.map(entryHtml).join("")}</div></div></body></html>`;
 
 const virusScanPage = (id) =>
-  `<!DOCTYPE html><html><head><title>Google Drive - Virus scan warning</title><meta http-equiv="content-type" content="text/html; charset=utf-8"/></head><body><div class="uc-main"><div id="uc-text"><p class="uc-warning-caption">Google Drive can't scan this file for viruses.</p><p class="uc-warning-subcaption"><span class="uc-name-size"><a href="/open?id=${id}">big.bin</a> (12M)</span> is too large for Google to scan for viruses. Would you still like to download this file?</p><form id="download-form" action="https://drive.usercontent.google.com/download" method="get"><input type="submit" id="uc-download-link" class="goog-inline-block jfk-button jfk-button-action" value="Download anyway"/><input type="hidden" name="id" value="${id}"><input type="hidden" name="export" value="download"><input type="hidden" name="confirm" value="t"><input type="hidden" name="uuid" value="0f6c2a1e-fake-uuid-0001"></form></div></div></body></html>`;
+  `<!DOCTYPE html><html><head><title>Google Drive - Virus scan warning</title><meta http-equiv="content-type" content="text/html; charset=utf-8"/></head><body><div class="uc-main"><div id="uc-text"><p class="uc-warning-caption">Google Drive can't scan this file for viruses.</p><p class="uc-warning-subcaption"><span class="uc-name-size"><a href="/open?id=${id}">big.bin</a> (12M)</span> is too large for Google to scan for viruses. Would you still like to download this file?</p><form id="download-form" action="https://drive.usercontent.google.com/download" method="get"><input type="submit" id="uc-download-link" class="goog-inline-block jfk-button jfk-button-action" value="Download anyway"/><input type="hidden" name="id" value="${id}"><input type="hidden" name="export" value="download"><input type="hidden" name="confirm" value="t"><input type="hidden" name="uuid" value="0f6c2a1e-fake-uuid-0001"><input type="hidden" name="at" value="AFakeAtToken:1796285698520"></form></div></div></body></html>`;
 
 const quotaPage = `<!DOCTYPE html><html><head><title>Google Drive - Quota exceeded</title></head><body><p class="uc-error-caption">Sorry, you can't view or download this file at this time.</p><p class="uc-error-subcaption">Too many users have viewed or downloaded this file recently. Please try accessing the file again later.</p></body></html>`;
 // What real Drive sends to an account without access to embeddedfolderview is unconfirmed; this models
@@ -123,8 +123,8 @@ function makeCert() {
   return { key: readFileSync(join(dir, "key.pem")), cert: readFileSync(join(dir, "cert.pem")) };
 }
 
-/** `privateRoot`: the root folder needs a session cookie (like a folder shared only with you). */
-export function startFakeGoogle({ port = 8443, privateRoot = true } = {}) {
+/** `privateRoot`: the root folder needs a session cookie (like a folder shared only with you). `chunkDelayMs`: pause between 256 KB chunks of a big file. */
+export function startFakeGoogle({ port = 8443, privateRoot = true, chunkDelayMs = 40 } = {}) {
   const log = [];
   const hits = new Map();
   // Real Drive may or may not honour ?authuser= on embeddedfolderview; the smoke test checks both.
@@ -158,7 +158,7 @@ export function startFakeGoogle({ port = 8443, privateRoot = true } = {}) {
         const chunk = data.subarray(off, off + 256 * 1024);
         off += chunk.length;
         res.write(chunk);
-        setTimeout(pump, 40);
+        setTimeout(pump, chunkDelayMs);
       };
       pump();
     };
@@ -200,7 +200,8 @@ export function startFakeGoogle({ port = 8443, privateRoot = true } = {}) {
         hits.set(id, n);
         if (n <= e.flaky) return res.writeHead(503, { "content-type": "text/html" }).end("<html><head><title>Error 503</title></head></html>");
       }
-      if (e.virusScan && !url.searchParams.get("uuid")) return html(200, virusScanPage(id));
+      // Real Drive (Dec 2026) shows this page even with confirm=t; only the uuid/at link gets the file.
+      if (e.virusScan && !(url.searchParams.get("uuid") && url.searchParams.get("at"))) return html(200, virusScanPage(id));
       return sendFile(e, bytes(e.size, id.charCodeAt(4)), e.mime);
     }
 

@@ -80,8 +80,10 @@ ok("note says what is downloaded", (await root.locator(".progress .note").innerT
 await root.getByRole("tab", { name: /Videos/ }).click();
 ok("Videos tab: headline", (await headline()) === "6 videos found");
 ok("Videos tab: note", (await root.locator(".progress .note").innerText()) === "Individual MP4s");
-await root.getByRole("button", { name: "Show file list" }).click();
-await root.locator(".list .item").first().waitFor();
+// Clicking a type tab opens the file list with that type selected (it used to change nothing visible).
+await root.locator(".list .item").first().waitFor({ timeout: 3000 });
+ok("clicking the Videos tab opens the file list", await root.locator(".list").isVisible());
+ok("the tabs row offers a visible list toggle", (await root.locator(".list-toggle").innerText()) === "Hide list", await root.locator(".list-toggle").innerText());
 ok("file list footer", (await root.locator(".list-foot").innerText()) === "6 of 11 selected, 0 zip files", await root.locator(".list-foot").innerText());
 await root.getByRole("tab", { name: /^All/ }).click();
 ok("All tab selects everything", (await root.locator(".list-foot").innerText()) === "11 of 11 selected, 0 zip files");
@@ -89,6 +91,7 @@ await root.getByRole("tab", { name: /Videos/ }).click();
 await root.getByLabel("Select Summit.mp4").uncheck();
 ok("unchecking a file updates the button", (await root.locator(".btn.primary").innerText()) === "Download selected (5)", await root.locator(".btn.primary").innerText());
 await root.locator(".search").fill("sun");
+await page.waitForTimeout(400);
 ok("name filter narrows the list", (await root.locator(".list .item").count()) === 1);
 await root.locator(".search").fill("");
 // Typing in the panel must not reach Drive's own keyboard shortcuts.
@@ -138,6 +141,11 @@ await waitLabel("FINISHED", 60000);
 ok("download finishes: 5 / 5 files", (await root.locator(".progress .row.top .num").first().innerText()) === "5 / 5 files");
 await page.waitForTimeout(800);
 ok("list marks every file done", (await root.locator(".item .st.done").count()) === 5);
+ok("after the run the list has checkboxes again", (await root.locator(".list .item input[type=checkbox]").count()) > 0);
+ok("finished: button counts only files still missing", (await root.locator(".btn.primary").innerText()) === "Download selected (6)", await root.locator(".btn.primary").innerText());
+await root.getByRole("tab", { name: /Videos/ }).click();
+await root.getByLabel("Select Summit.mp4").uncheck();
+ok("finished: when every selected file is saved the button says so", (await root.locator(".btn.primary").innerText()) === "All downloaded" && (await root.locator(".btn.primary").isDisabled()), await root.locator(".btn.primary").innerText());
 await page.screenshot({ path: `${shots}/f6-finished.png` });
 
 // -- drag by the title; the position survives a reload

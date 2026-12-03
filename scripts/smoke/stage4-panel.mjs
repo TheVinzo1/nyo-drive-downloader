@@ -25,9 +25,9 @@ await page.waitForSelector(".tree .row");
 await page.screenshot({ path: `${shots}/2-scanned.png` });
 console.log("summary:", (await page.locator(".summary").innerText()).replace(/\n+/g, " | "));
 
-await page.click('button:has-text("Images only")');
-console.log("after Images only:", (await page.locator(".bar .sel").innerText()).replace(/\n/g, " "));
-await page.click('button:has-text("All")');
+await page.click('.chips .chip:has-text("Images")');
+console.log("after Images chip:", (await page.locator(".bar .sel").innerText()).replace(/\n/g, " "));
+await page.click('button:has-text("Reset filters")');
 await page.click('button[aria-label="Expand Sub"]');
 await page.screenshot({ path: `${shots}/3-expanded.png` });
 await page.click('input[aria-label="Select Sub"]');

@@ -88,6 +88,27 @@ export function summarizeSelection(files: ScanFile[], selected: ReadonlySet<stri
   return { count: c, bytes, unknown };
 }
 
+/** Selected files this queue has not saved yet (done and skipped count as saved). */
+export function remainingSelected(files: ScanFile[], selected: { has(id: string): boolean }, statuses: Readonly<Record<string, string>>): number {
+  let left = 0;
+  for (const f of files) if (selected.has(f.id) && statuses[f.id] !== "done" && statuses[f.id] !== "skipped") left++;
+  return left;
+}
+
+/**
+ * The main button when nothing is running. After a run it counts only what is still missing, and says
+ * "All downloaded" instead of offering to download the same files again.
+ */
+export function downloadButton(a: { status: PanelStatus; selected: number; remaining: number }): { text: string; enabled: boolean } {
+  const n = (v: number) => v.toLocaleString("en-US");
+  if (a.status === "finished" || a.status === "stopped") {
+    if (a.selected > 0 && a.remaining === 0) return { text: "All downloaded", enabled: false };
+    return { text: `Download selected (${n(a.remaining)})`, enabled: a.remaining > 0 };
+  }
+  if (a.status === "scanned") return { text: `Download selected (${n(a.selected)})`, enabled: a.selected > 0 };
+  return { text: "Download selected", enabled: false };
+}
+
 export type PanelStatus = "ready" | "scanning" | "scanned" | "downloading" | "paused" | "finished" | "stopped" | "error";
 
 export interface PanelInput {

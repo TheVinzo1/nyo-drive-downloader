@@ -35,7 +35,7 @@
     "client_id": "YOUR_CLIENT_ID.apps.googleusercontent.com",
     "scopes": ["https://www.googleapis.com/auth/drive.readonly"]
   },
-  "permissions": ["identity", "downloads", "storage", "unlimitedStorage", "sidePanel", "contextMenus", "alarms"],
+  "permissions": ["identity", "downloads", "storage", "unlimitedStorage", "sidePanel", "contextMenus", "alarms", "notifications"],
   "host_permissions": [
     "https://drive.google.com/*",
     "https://drive.usercontent.google.com/*",

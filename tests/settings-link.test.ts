@@ -14,6 +14,18 @@ describe("connection mode setting", () => {
   });
 });
 
+describe("notification setting", () => {
+  it("is on by default, also for settings saved before it existed", () => {
+    expect(DEFAULT_SETTINGS.notify).toBe(true);
+    expect(normalizeSettings({ parallel: 2 }).notify).toBe(true);
+    expect(normalizeSettings({ notify: "yes" as never }).notify).toBe(true);
+  });
+
+  it("stays off when the user turned it off", () => {
+    expect(normalizeSettings({ notify: false }).notify).toBe(false);
+  });
+});
+
 describe("parseFolderLink: which Google account", () => {
   it("reads /u/<n>/ from the address bar link", () => {
     expect(parseFolderLink("https://drive.google.com/drive/u/1/folders/1AbCdEfGhIjKlMn")).toEqual({ id: "1AbCdEfGhIjKlMn", authUser: "1" });

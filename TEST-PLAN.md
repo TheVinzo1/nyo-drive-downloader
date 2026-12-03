@@ -221,3 +221,63 @@ Prepare: Chrome signed in to two Google accounts; a folder that only the **secon
    **Use API mode**. The connection mode only changes when you press **Use API mode**.
 
 - [ ] pass
+
+
+## Test 12 - Download history, retry and clear
+
+Prepare: a folder with a few files, one of which you cannot download (a file whose owner turned off downloads),
+or any folder while you cut the Wi-Fi in the middle.
+
+1. Download the folder. When it ends, open the side panel → **History** (top right).
+2. Expected: a card with the folder name, date, `n of N files · x failed · size`, a status pill (`Finished` or
+   `Finished with errors`) and the top reasons in red.
+3. **Retry n failed** downloads only the failed files again. Download a second folder first, then retry the older
+   one: the retry shows as a new card.
+4. **Open in Chrome downloads** opens `chrome://downloads` searched for the folder name. (real-Chrome unknown:
+   confirm the search box is filled in.)
+5. In the page panel on Drive, press the clock icon in the panel header: the same list, without **Re-run**.
+6. **Clear history** asks first. Files on disk stay. A download that is running keeps going.
+
+- [ ] pass
+
+## Test 13 - Close Chrome in the middle, then Resume
+
+1. Start a folder with a few big files. After a few files are saved, close Chrome completely (all windows).
+2. Open Chrome again, open the side panel. Expected: the batch is paused with the message "Chrome was restarted
+   while this was downloading", and **History** shows it as `Interrupted` with **Resume**. Nothing downloads on
+   its own.
+3. Press **Resume**. Expected: finished files are skipped (they are not downloaded again), the file that was in
+   progress starts again from the beginning, inside its folder, and the batch finishes.
+4. Check `DL\<folder>\`: every file complete once, no `.crdownload`, no copy named `(1)`.
+
+- [ ] pass
+
+## Test 14 - Filters and folder selection on a big folder
+
+Prepare: a folder with sub-folders, mixed file types, and ideally more than 1000 files in total.
+
+1. After **Scan**, in the side panel use the type chips, the search box and **Size** (smallest/largest in MB).
+   Expected: `n of N files match`, the footer count and the tree follow at once, no lag while typing.
+2. Cookie mode: sizes show **?**. A size limit keeps files with an unknown size ticked (hint says so) until you
+   tick **Leave out files with an unknown size**. The date filter is not shown. (real-Google unknown: API mode
+   shows **Size and date**; the dates come from Drive.)
+3. Tree: untick one file inside a folder: the folder box becomes a dash (indeterminate) and shows `x/y`. Press
+   **Exclude** on a folder: it is tagged **Excluded**, its files are not downloaded, and changing a filter does
+   not bring it back. Tick the folder again to include it.
+4. In the page panel: open the list, **Files / Folders** switch, **More filters**, and **Exclude** per folder.
+
+- [ ] pass
+
+## Test 15 - Desktop notification
+
+1. Start a small download and switch to another window. When it ends Windows shows one notification
+   `Download finished: <folder>` (or `Download finished with errors: <folder>`) with the counts. A batch that
+   stops by itself (for example the disk is full or you were signed out) shows `Download paused: <folder>`
+   with the reason.
+   (real-Chrome unknown: the look of the message and that it appears at all with your Windows focus settings.)
+2. Clicking it opens the side panel, or `chrome://downloads` if Chrome does not allow that.
+3. Settings → **Notify when a download finishes** off, run another download: no notification.
+4. A batch you resume after a restart notifies once when it ends, not again for the same batch.
+
+- [ ] pass
+

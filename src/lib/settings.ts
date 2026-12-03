@@ -7,6 +7,7 @@ export const DEFAULT_SETTINGS: Settings = {
   docsMode: "skip",
   skipDownloaded: true,
   topFolderName: "",
+  notify: true,
 };
 
 const DOCS_MODES: DocsMode[] = ["skip", "office", "pdf"];
@@ -23,5 +24,6 @@ export function normalizeSettings(raw: Partial<Settings> | undefined | null): Se
     docsMode: DOCS_MODES.includes(r.docsMode as DocsMode) ? (r.docsMode as DocsMode) : DEFAULT_SETTINGS.docsMode,
     skipDownloaded: typeof r.skipDownloaded === "boolean" ? r.skipDownloaded : DEFAULT_SETTINGS.skipDownloaded,
     topFolderName: typeof r.topFolderName === "string" ? r.topFolderName.trim().slice(0, 100) : "",
+    notify: typeof r.notify === "boolean" ? r.notify : DEFAULT_SETTINGS.notify,
   };
 }

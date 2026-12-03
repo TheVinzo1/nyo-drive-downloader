@@ -40,7 +40,8 @@ const runAll = async (label) => {
 
 const settings = { mode: "api", parallel: 1, keepStructure: false, docsMode: "office", skipDownloaded: true, topFolderName: "MyBackup" };
 await send({ type: "save-settings", settings });
-ok("settings persist after save", JSON.stringify((await send({ type: "get-state" })).settings) === JSON.stringify(settings));
+const stored = (await send({ type: "get-state" })).settings;
+ok("settings persist after save", Object.entries(settings).every(([k, v]) => stored[k] === v), JSON.stringify(stored));
 
 await send({ type: "scan", link: "https://drive.google.com/drive/folders/root" });
 await waitScan();

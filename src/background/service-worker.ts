@@ -3,6 +3,7 @@ import { LICENSE_ALARM, ensureLicenseAlarm, onLicenseAlarm } from "./license-run
 import { ALARM_NAME, ensureReady, getQueue, handleDownloadChanged, maintain } from "./queue-runtime";
 import { getScanResult, loadSettings, restoreScanState, saveSettings, scanLink } from "./scan-runner";
 import { getToken } from "./auth";
+import { wireNotificationClicks } from "./notify";
 import { diagnose } from "./diagnose";
 import { startChromeDownload } from "./downloader";
 import { buildCookieDownloadRequest, buildDownloadRequest } from "../lib/download-request";
@@ -13,6 +14,7 @@ void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((
 void restoreScanState();
 void ensureReady();
 void ensureLicenseAlarm().catch(() => {});
+wireNotificationClicks();
 
 function openPanel(tabId: number | undefined): Promise<void> {
   if (tabId === undefined) return Promise.resolve();

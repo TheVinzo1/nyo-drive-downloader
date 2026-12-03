@@ -387,6 +387,35 @@ describe("cookie mode: unknown sizes", () => {
     expect(t.q.snapshot().percent).toBeCloseTo(25, 5);
   });
 
+  it("forgets the size of a web page Chrome got first, and keeps the real file's size (real Drive, Dec 2026)", async () => {
+    // First attempt: Drive's 2,606-byte virus-scan page. Second attempt: the 274 MB video.
+    let attempt = 0;
+    const t = setup({ check: async () => (++attempt === 1 ? { error: "NYO_VIRUS_SCAN" } : { bytes: 274_013_746 }) });
+    t.q.enqueue([unknown("a")], meta);
+    await t.q.start();
+    t.q.syncProgress([{ id: t.idOf("a"), bytesReceived: 2606, totalBytes: 2606 }]);
+    await t.complete("a");
+    const a = t.q.getState().items[0]!;
+    expect(a).toMatchObject({ status: "pending", size: 0, sizeUnknown: true });
+    t.advance(60_000);
+    await t.q.tick();
+    t.q.syncProgress([{ id: t.idOf("a"), bytesReceived: 1000, totalBytes: 0 }]);
+    await t.complete("a");
+    expect(t.q.getState().items[0]).toMatchObject({ status: "done", size: 274_013_746 });
+    expect(t.q.snapshot().bytesTotal).toBe(274_013_746);
+  });
+
+  it("Retry failed also forgets a size learned from the failed attempt", async () => {
+    const t = setup({ probe: async () => null });
+    t.q.enqueue([unknown("a")], meta);
+    await t.q.start();
+    t.q.syncProgress([{ id: t.idOf("a"), bytesReceived: 2606, totalBytes: 2606 }]);
+    await t.fail("a", "USER_CANCELED");
+    expect(status(t.q, "a")).toBe("failed");
+    await t.q.retryFailed();
+    expect(t.q.getState().items[0]).toMatchObject({ size: 0, sizeUnknown: true });
+  });
+
   it("records the final size reported by the completion check", async () => {
     const t = setup({ check: async () => ({ bytes: 777 }) });
     t.q.enqueue([unknown("a")], meta);
@@ -580,5 +609,112 @@ describe("persistence and reconcile", () => {
     expect(status(t.q, "a")).toBe("pending");
     expect(t.q.getState().items[0]!.error).toMatch(/no longer on disk; downloading again/);
     expect(t.done).toEqual([]);
+  });
+});
+
+describe("batch identity and interrupted batches", () => {
+  it("keeps the batch id, the folder's resource key and what it retries in the saved state", async () => {
+    const t = setup();
+    t.q.enqueue([item("a")], { ...meta, batchId: "b-1", rootResourceKey: "rk", retryOf: "b-0" });
+    expect(t.q.getState()).toMatchObject({ batchId: "b-1", rootResourceKey: "rk", retryOf: "b-0" });
+    expect(t.q.snapshot().batchId).toBe("b-1");
+  });
+
+  it("forgetBatch detaches a finished batch from the history but keeps its files on screen", async () => {
+    const t = setup();
+    t.q.enqueue([item("a")], { ...meta, batchId: "b-1" });
+    t.q.forgetBatch();
+    expect(t.q.getState().batchId).toBeUndefined();
+    expect(t.q.getState().items).toHaveLength(1);
+  });
+
+  it("markInterrupted pauses a running batch without touching its files and says why", async () => {
+    const t = setup();
+    t.q.enqueue(["a", "b", "c"].map((id) => item(id)), { ...meta, parallel: 1 });
+    await t.q.start();
+    await t.q.markInterrupted("Chrome restarted");
+    const snap = t.q.snapshot();
+    expect(snap.runState).toBe("paused");
+    expect(snap.interrupted).toBe(true);
+    expect(snap.pauseReason).toBe("Chrome restarted");
+    expect(status(t.q, "a")).toBe("active");
+    expect(t.downloads.discard).not.toHaveBeenCalled();
+    expect(t.started).toHaveLength(1);
+  });
+
+  it("markInterrupted leaves an idle queue and an already finished batch alone", async () => {
+    const t = setup();
+    await t.q.markInterrupted("Chrome restarted");
+    expect(t.q.getState().runState).toBe("idle");
+    t.q.enqueue([item("a")], meta);
+    await t.q.start();
+    await t.complete("a");
+    await t.q.markInterrupted("Chrome restarted");
+    expect(t.q.getState().runState).toBe("idle");
+    expect(t.q.snapshot().interrupted).toBeFalsy();
+  });
+
+  it("reconcile with keepInterrupted does not spend a retry on a download Chrome cut off", async () => {
+    const t = setup();
+    t.q.enqueue(["a", "b", "c"].map((id) => item(id)), { ...meta, parallel: 3 });
+    await t.q.start();
+    await t.q.markInterrupted("Chrome restarted");
+    const urlOf = (id: string) => `https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`;
+    await t.q.reconcile(
+      [
+        { id: t.idOf("a"), state: "complete", bytesReceived: 1000, url: urlOf("a") },
+        { id: t.idOf("b"), state: "interrupted", bytesReceived: 300, error: "USER_SHUTDOWN", url: urlOf("b") },
+        // c vanished from Chrome's list
+      ],
+      { keepInterrupted: true },
+    );
+    expect(status(t.q, "a")).toBe("done");
+    expect(status(t.q, "b")).toBe("active");
+    expect(t.q.getState().items[1]!.attempts).toBe(0);
+    expect(t.downloads.discard).not.toHaveBeenCalledWith(t.idOf("b"));
+    expect(status(t.q, "c")).toBe("pending");
+    expect(t.q.getState().runState).toBe("paused");
+    expect(t.started.filter((s) => s.itemId === "c")).toHaveLength(1);
+  });
+
+  it("Resume after a restart starts the cut-off download again (Chrome would lose its folder), starts the waiting files and never restarts finished ones", async () => {
+    const t = setup();
+    t.q.enqueue(["a", "b", "c", "d"].map((id) => item(id)), { ...meta, parallel: 2 });
+    await t.q.start();
+    await t.complete("a");
+    await t.q.markInterrupted("Chrome restarted");
+    const b = t.idOf("b");
+    await t.q.resume();
+    expect(t.downloads.resume).not.toHaveBeenCalled();
+    expect(t.downloads.discard).toHaveBeenCalledWith(b);
+    expect(t.started.filter((s) => s.itemId === "b")).toHaveLength(2);
+    expect(t.q.getState().items[1]!.attempts).toBe(0);
+    expect(t.q.snapshot().interrupted).toBeFalsy();
+    expect(t.q.snapshot().pauseReason).toBeUndefined();
+    expect(t.q.getState().runState).toBe("running");
+    expect(t.started.filter((s) => s.itemId === "a")).toHaveLength(1);
+    expect(status(t.q, "a")).toBe("done");
+  });
+
+  it("a plain Pause then Resume (no restart) still resumes the live download in place", async () => {
+    const t = setup();
+    t.q.enqueue(["a", "b"].map((id) => item(id)), { ...meta, parallel: 2 });
+    await t.q.start();
+    const a = t.idOf("a");
+    await t.q.pause();
+    await t.q.resume();
+    expect(t.downloads.resume).toHaveBeenCalledWith(a);
+    expect(t.started.filter((s) => s.itemId === "a")).toHaveLength(1);
+  });
+
+  it("Resume restarts a download that Chrome can no longer resume, without using a retry", async () => {
+    const t = setup();
+    t.q.enqueue(["a", "b"].map((id) => item(id)), { ...meta, parallel: 2 });
+    await t.q.start();
+    await t.q.pause();
+    t.downloads.resume.mockRejectedValueOnce(new Error("not resumable"));
+    await t.q.resume();
+    expect(t.started.filter((s) => s.itemId === "a")).toHaveLength(2);
+    expect(t.q.getState().items[0]!.attempts).toBe(0);
   });
 });

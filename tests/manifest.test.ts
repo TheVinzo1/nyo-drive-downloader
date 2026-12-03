@@ -20,6 +20,10 @@ describe("manifest", () => {
     expect(manifest.host_permissions.filter((h: string) => /polar/.test(h))).toEqual(["https://api.polar.sh/*"]);
   });
 
+  it("asks for notifications only to say when a batch finishes", () => {
+    expect(manifest.permissions).toContain("notifications");
+  });
+
   it("does not ask for cookie or broad host access", () => {
     expect(manifest.permissions).not.toContain("cookies");
     expect(manifest.host_permissions).not.toContain("<all_urls>");

@@ -3,7 +3,8 @@ import type { Request, Response, StateResponse } from "../lib/messages";
 import type { ItemStatus } from "../lib/types";
 import { diagnose, listingPageFile } from "./diagnose";
 import { licenseGate, licenseInfo, activateLicense, deactivateLicense, checkLicense } from "./license-runtime";
-import { getQueue, maintain, startFromScan, clearQueue } from "./queue-runtime";
+import { clearHistory, clearQueue, getQueue, maintain, recordNow, retryFromHistory, startFromScan } from "./queue-runtime";
+import { history } from "./history-runtime";
 import { cancelScan, getScanResult, getScanState, loadSettings, saveSettings, startScan } from "./scan-runner";
 
 const PENDING_KEY = "pendingLink";
@@ -63,18 +64,33 @@ export async function handleMessage(req: Request): Promise<Response> {
       }
       case "pause":
         await (await getQueue()).pause();
+        await recordNow();
         return { ok: true };
       case "resume":
         await (await getQueue()).resume();
+        await recordNow();
         return { ok: true };
       case "cancel":
         await (await getQueue()).cancel();
+        await recordNow();
         return { ok: true };
       case "retry-failed":
         await (await getQueue()).retryFailed();
+        await recordNow();
         return { ok: true };
       case "clear-queue":
         await clearQueue();
+        return { ok: true };
+      case "get-history":
+        await maintain();
+        return { ok: true, history: await history.list() };
+      case "clear-history":
+        await clearHistory();
+        return { ok: true };
+      case "history-retry-failed":
+        return { ok: true, queued: (await retryFromHistory(req.id)).queued };
+      case "open-downloads":
+        await chrome.tabs.create({ url: `chrome://downloads/?q=${encodeURIComponent(req.query)}` });
         return { ok: true };
       case "save-settings": {
         const saved = await saveSettings(req.settings);
@@ -90,8 +106,13 @@ export async function handleMessage(req: Request): Promise<Response> {
       }
       case "get-item-statuses": {
         const statuses: Record<string, ItemStatus> = {};
-        for (const item of (await getQueue()).getState().items) statuses[item.id] = item.status;
-        return { ok: true, statuses };
+        // Sizes cookie mode learned while downloading, so the file list can show them instead of "?".
+        const sizes: Record<string, number> = {};
+        for (const item of (await getQueue()).getState().items) {
+          statuses[item.id] = item.status;
+          if (!item.sizeUnknown && item.size > 0) sizes[item.id] = item.size;
+        }
+        return { ok: true, statuses, sizes };
       }
       case "diagnose":
         return { ok: true, ...(await diagnose(req.link, req.realDownload)) };
