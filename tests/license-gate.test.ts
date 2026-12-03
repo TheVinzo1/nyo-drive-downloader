@@ -35,7 +35,8 @@ describe("gateDenial", () => {
   });
   it("allows an active license and one inside the offline grace period", () => {
     expect(gateDenial(view(active, T0 + 1), true)).toBeNull();
-    expect(gateDenial(view(active, T0 + 10 * DAY), true)).toBeNull();
+    expect(gateDenial(view(active, T0 + 3 * DAY), true)).toBeNull(); // 1 day interval + 3 days grace
+    expect(gateDenial(view(active, T0 + 5 * DAY), true)).not.toBeNull();
   });
   it("blocks after grace, and for invalid keys (refunded, disabled, removed), naming the reason", () => {
     expect(gateDenial(view(active, T0 + 30 * DAY), true)?.error).toMatch(/connect/i);

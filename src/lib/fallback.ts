@@ -1,6 +1,6 @@
 /**
  * Suggestions to switch from cookie mode to API mode. They are only ever suggestions: API mode needs a
- * one-time Google Cloud setup, so NyoDriveDown never switches by itself.
+ * one-time Google Cloud setup, so Nyo Drive Assistant never switches by itself.
  */
 export interface SuspectFolder {
   id: string;

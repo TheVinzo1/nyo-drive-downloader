@@ -78,7 +78,7 @@ describe("buildListingPageFile", () => {
     expect(file.filename).toBe("nyodrivedown-listing-page-2026-12-02T17-00-00.html");
     expect(file.text).toMatch(/contains the names of files and folders/i);
     expect(file.text).toMatch(/e-mail addresses, tokens/i);
-    expect(file.text.match(/NyoDriveDown listing page \d of 2/g)).toHaveLength(2);
+    expect(file.text.match(/Nyo Drive Assistant listing page \d of 2/g)).toHaveLength(2);
     expect(file.text).toContain(REQ);
     expect(file.text).toMatch(/HTTP 404/);
   });

@@ -1,4 +1,4 @@
-# NyoDriveDown - how to test each build stage
+# Nyo Drive Assistant - how to test each build stage
 
 Each stage was committed on its own, so you can check out a stage's commit and test it.
 For first-time setup (loading the extension, optional Google Cloud) see `SETUP.md`.
@@ -30,7 +30,7 @@ How to test:
    ```
 4. The first time, Google's sign-in window opens. Pick your account and allow access.
 5. You should see a table of the first 50 files (path, size, kind) and a summary such as
-   `{ files: 120, blocked: 0, skipped: 3 }`. A line `[NyoDriveDown] scan done: ...` is also logged.
+   `{ files: 120, blocked: 0, skipped: 3 }`. A line `[Nyo Drive Assistant] scan done: ...` is also logged.
 6. Check: file count matches Drive, subfolders are included, no access token appears anywhere in the console.
 7. Try a bad link: `await nyo.scan("hello")` -> "That does not look like a Google Drive folder link."
 
@@ -74,11 +74,11 @@ How to test (service worker console, after `await nyo.scan("<folder link>")`):
 
 ## Stage 4 - Side panel
 
-What exists: the real interface. Click the NyoDriveDown toolbar icon and the side panel opens on the right.
+What exists: the real interface. Click the Nyo Drive Assistant toolbar icon and the side panel opens on the right.
 
 How to test:
 
-1. Click the toolbar icon. The panel opens (title "NyoDriveDown").
+1. Click the toolbar icon. The panel opens (title "Nyo Drive Assistant").
 2. Paste a link that is not a folder (for example `hello`) and press Scan: a plain error appears.
 3. Paste a Drive folder link, press Scan. You see the folder name, total size, file and folder counts, a
    coloured bar per type (videos, images, documents, other) and notes (blocked by owner, not downloadable,
@@ -97,15 +97,15 @@ Chromium against a fake Drive server and saves screenshots to `/tmp/nyo-shots`.
 
 ## Stage 5 - Drive page panel entry and right-click menu
 
-What exists: the NyoDriveDown panel on every Drive folder page (see Stage 8), and a right-click menu entry
-"Download folder with NyoDriveDown (no zip)" on folder links.
+What exists: the Nyo Drive Assistant panel on every Drive folder page (see Stage 8), and a right-click menu entry
+"Download folder with Nyo Drive Assistant (no zip)" on folder links.
 
 How to test:
 
 1. Open `https://drive.google.com/drive/my-drive`: no panel (you are not inside a folder).
 2. Open any folder: the panel appears. Click into another folder, then back out to My Drive: the panel
    follows (it shows only inside folders, also with `/drive/u/1/folders/...` account paths).
-3. Right-click a folder link (for example in an email or a Doc) and choose the NyoDriveDown entry, or
+3. Right-click a folder link (for example in an email or a Doc) and choose the Nyo Drive Assistant entry, or
    right-click on the page of an open folder: the side panel opens and scans.
 
 Automated check: `npm run build:e2e && NYO_E2E=1 node scripts/smoke/stage5-button.mjs`.

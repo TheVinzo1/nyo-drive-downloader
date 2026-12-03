@@ -69,12 +69,12 @@ export async function runDiagnostics(deps: DiagnosticsDeps, input: { link: strin
     Object.assign(step(id), { status: "fail", detail });
     result.failedStep = id;
     result.advice = advice;
-    console.warn(`[NyoDriveDown] diagnostics: step "${TITLES[id]}" failed: ${detail}`);
+    console.warn(`[Nyo Drive Assistant] diagnostics: step "${TITLES[id]}" failed: ${detail}`);
     return result;
   };
   const pass = (id: StepId, detail: string, status: StepStatus = "pass") => {
     Object.assign(step(id), { status, detail });
-    console.info(`[NyoDriveDown] diagnostics: ${TITLES[id]}: ${status} - ${detail}`);
+    console.info(`[Nyo Drive Assistant] diagnostics: ${TITLES[id]}: ${status} - ${detail}`);
   };
 
   const parsed = parseFolderLink(input.link);
@@ -90,7 +90,7 @@ export async function runDiagnostics(deps: DiagnosticsDeps, input: { link: strin
     return fail(
       "access",
       `Chrome does not let the extension reach: ${missing.join(", ")}`,
-      "Open chrome://extensions, click Details on NyoDriveDown, and under Site access allow these sites (or choose 'On all sites').",
+      "Open chrome://extensions, click Details on Nyo Drive Assistant, and under Site access allow these sites (or choose 'On all sites').",
     );
   }
   pass("access", "The extension may reach Drive, Drive downloads and Docs");
@@ -177,7 +177,7 @@ export async function runDiagnostics(deps: DiagnosticsDeps, input: { link: strin
   if (ids.includes("chrome")) {
     if (!fileUrl) pass("chrome", "No regular file to test with", "skip");
     else {
-      const r = await deps.tryDownload!(fileUrl, `NyoDriveDown-diagnostic/test-${Date.now()}.bin`).catch((e) => ({ ok: false, detail: errorText(e) }));
+      const r = await deps.tryDownload!(fileUrl, `Nyo-Drive-Assistant-diagnostic/test-${Date.now()}.bin`).catch((e) => ({ ok: false, detail: errorText(e) }));
       if (!r.ok) return fail("chrome", r.detail, `Chrome's own download did not get the file even though the check above did. ${API_HINT}`);
       pass("chrome", r.detail);
     }
@@ -189,7 +189,7 @@ export async function runDiagnostics(deps: DiagnosticsDeps, input: { link: strin
 
 export function formatReport(r: DiagnosticsResult, env: { version: string; userAgent: string }): string {
   const lines = [
-    `NyoDriveDown ${env.version} diagnostics (cookie mode), ${new Date(r.ranAt).toISOString()}`,
+    `Nyo Drive Assistant ${env.version} diagnostics (cookie mode), ${new Date(r.ranAt).toISOString()}`,
     `Browser: ${env.userAgent}`,
     "",
     ...r.steps.map((s) => `${s.status.toUpperCase().padEnd(4)}  ${s.title}: ${s.detail}`),

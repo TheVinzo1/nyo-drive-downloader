@@ -173,7 +173,7 @@ describe("notifications", () => {
   it("says how many failed and where to retry", () => {
     const n = buildNotification(batch({ status: "completed-with-errors", counts: { pending: 0, active: 0, done: 980, failed: 15, quota: 5, skipped: 0, cancelled: 0 }, bytesDone: 1024 ** 3 }));
     expect(n.title).toBe("Download finished with errors: Client shoot");
-    expect(n.message).toBe("980 files downloaded (1.0 GB), 20 failed. Open NyoDriveDown and press Retry failed.");
+    expect(n.message).toBe("980 files downloaded (1.0 GB), 20 failed. Open Nyo Drive Assistant and press Retry failed.");
   });
 
   it("explains a stalled batch with the reason", () => {

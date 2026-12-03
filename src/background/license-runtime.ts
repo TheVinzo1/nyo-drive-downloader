@@ -7,7 +7,7 @@ import type { Response } from "../lib/messages";
 
 const RECORD_KEY = "license";
 export const LICENSE_ALARM = "nyo-license";
-const ALARM_EVERY_MINUTES = 6 * 60;
+const ALARM_EVERY_MINUTES = 60;
 
 const store: LicenseStore = {
   async load() {
@@ -46,7 +46,7 @@ export async function deactivateLicense(): Promise<Response> {
   const { hadActivation, released } = await license.deactivate();
   const notice =
     hadActivation && !released
-      ? "This key is removed from NyoDriveDown on this computer, but Polar could not be reached, so this computer still counts toward the key's device limit. Free it in your Polar customer portal, or ask the seller."
+      ? "This key is removed from Nyo Drive Assistant on this computer, but Polar could not be reached, so this computer still counts toward the key's device limit. Free it in your Polar customer portal, or ask the seller."
       : undefined;
   return { ok: true, license: await licenseInfo(), ...(notice ? { notice } : {}) };
 }
@@ -59,7 +59,8 @@ export async function checkLicense(): Promise<Response> {
 /** One slow alarm re-checks the key when it is due (refresh does nothing until then). Only gated builds need it. */
 export async function ensureLicenseAlarm(): Promise<void> {
   if (!isGated()) return;
-  if (await chrome.alarms.get(LICENSE_ALARM)) return;
+  // Keep an alarm from an older build only if it already has today's period.
+  if ((await chrome.alarms.get(LICENSE_ALARM))?.periodInMinutes === ALARM_EVERY_MINUTES) return;
   await chrome.alarms.create(LICENSE_ALARM, { delayInMinutes: 5, periodInMinutes: ALARM_EVERY_MINUTES });
 }
 

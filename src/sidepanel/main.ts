@@ -15,7 +15,7 @@ import { historyView } from "./history-view";
 
 const app = document.getElementById("app") as HTMLElement;
 
-const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" class="mark" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#14171c"/><path d="M32 78v18a6 6 0 0 0 6 6h52a6 6 0 0 0 6-6V78" fill="none" stroke="#e9ecef" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M64 24v50" fill="none" stroke="#c5f246" stroke-width="11" stroke-linecap="round"/><path d="M43 55l21 22 21-22" fill="none" stroke="#c5f246" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" class="mark" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#111111"/> <path d="M26 42a7 7 0 0 1 7-7h20l9 9h33a7 7 0 0 1 7 7v38a7 7 0 0 1-7 7H33a7 7 0 0 1-7-7z" fill="#F7F6F3"/> <path d="M64 55v24" fill="none" stroke="#111111" stroke-width="8" stroke-linecap="round"/> <path d="M53 70l11 11 11-11" fill="none" stroke="#111111" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const CHEVRON = `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 const KIND_LABEL: Record<FileKind, string> = { video: "Videos", image: "Images", audio: "Audio", doc: "Documents", other: "Other" };
@@ -35,6 +35,7 @@ interface Model {
   filters: FiltersView | null;
   history: HistoryBatch[];
   confirmClearHistory: boolean;
+  advancedOpen: boolean;
   expanded: Set<string>;
   limits: Map<string, number>;
   queue: QueueSnapshot | null;
@@ -57,6 +58,7 @@ const m: Model = {
   filters: null,
   history: [],
   confirmClearHistory: false,
+  advancedOpen: false,
   expanded: new Set([""]),
   limits: new Map(),
   queue: null,
@@ -104,7 +106,7 @@ linkInput.addEventListener("keydown", (e) => {
 function renderHeader(): void {
   header.replaceChildren(
     new DOMParser().parseFromString(MARK, "image/svg+xml").documentElement,
-    h("h1", null, "NyoDriveDown"),
+    h("h1", null, "Nyo Drive Assistant"),
     h("button", { class: "link-btn", "aria-pressed": String(m.view === "history"), onclick: () => void goTo(m.view === "history" ? "main" : "history") }, "History"),
     h("button", { class: "link-btn", "aria-pressed": String(m.view === "settings"), onclick: () => void goTo(m.view === "settings" ? "main" : "settings") }, "Settings"),
   );
@@ -208,7 +210,7 @@ async function exportReport(): Promise<void> {
   }
   const name = (m.queue?.rootName || "folder").replace(/[^\w.-]+/g, "_");
   const url = URL.createObjectURL(new Blob(["\ufeff", r.csv], { type: "text/csv" }));
-  const a = h("a", { href: url, download: `NyoDriveDown-report-${name}.csv` });
+  const a = h("a", { href: url, download: `Nyo-Drive-Assistant-report-${name}.csv` });
   document.body.append(a);
   a.click();
   a.remove();
@@ -284,6 +286,7 @@ function savePageBlock(link: string): HTMLElement {
 
 function openDiagnostics(link = m.link): void {
   m.view = "settings";
+  m.advancedOpen = true; // diagnostics live under Advanced settings
   m.diag.link = link;
   void runDiagnostics();
 }
@@ -318,7 +321,8 @@ function renderMain(): void {
   if (m.queue) {
     nodes.push(...progressView(m.queue));
   } else {
-    const prompt = m.result ? license.prompt() : null;
+    // Until a key is active, the license card comes first, so nobody has to hunt for where to paste it.
+    const prompt = license.prompt();
     if (prompt) nodes.push(prompt);
     nodes.push(...scanView());
   }
@@ -334,15 +338,9 @@ function scanView(): Node[] {
       h(
         "section",
         { class: "intro" },
-        h("h2", null, "Download a Drive folder file by file"),
-        h("p", null, "No zip files. Every file is saved as it is, with your folder structure, however big the folder is."),
-        h(
-          "p",
-          { class: "hint mode-line" },
-          m.settings.mode === "cookie"
-            ? "Cookie mode: uses the Google account you are signed in to in Chrome. No setup needed."
-            : "API mode: uses your own Google Cloud OAuth client (see SETUP.md).",
-        ),
+        h("h2", null, "Download a Drive folder"),
+        h("p", null, "Paste a folder link and press Scan. Every file is saved as it is, with its folders. No zip files."),
+        m.settings.mode === "api" ? h("p", { class: "hint mode-line" }, "API mode is on (Advanced settings).") : null,
       ),
     );
   }
@@ -656,7 +654,10 @@ function renderSettings(): void {
     h("option", { value: "api", selected: s.mode === "api" }, "API mode (OAuth backup)"),
   );
 
-  scroll.replaceChildren(
+  const advanced = h(
+    "details",
+    { class: "advanced", open: m.advancedOpen, ontoggle: (e: Event) => (m.advancedOpen = (e.target as HTMLDetailsElement).open) },
+    h("summary", null, "Advanced settings"),
     h(
       "section",
       { class: "settings" },
@@ -668,15 +669,24 @@ function renderSettings(): void {
         mode,
       ),
       row("Parallel downloads", "How many files download at the same time (1 to 8).", parallel),
-      row("Keep folder structure", "Off puts every file straight into the top folder.", toggle(s.keepStructure, "Keep folder structure", (v) => void saveSettings({ keepStructure: v }))),
       row("Google Docs, Sheets and Slides", "They have no file to download. In API mode exports are limited to 10 MB each.", docs),
-      row("Skip already downloaded", "Skip files that are already on disk with the same name (and size, when Drive tells the size).", toggle(s.skipDownloaded, "Skip already downloaded files", (v) => void saveSettings({ skipDownloaded: v }))),
-      row("Notify when a download finishes", "Shows a desktop notification with the number of files saved and failed. It does not open any page.", toggle(s.notify, "Notify when a download finishes", (v) => void saveSettings({ notify: v }))),
       row("Top download folder name", "Folder inside Chrome's download folder. Empty uses the Drive folder's name.", top),
     ),
-    h("p", { class: "hint" }, "Connection, folder structure, Google Docs and the top folder name apply to the next scan. Parallel downloads apply right away."),
-    license.settingsSection(),
+    h("p", { class: "hint" }, "Connection, Google Docs and the folder name apply to the next scan. Parallel downloads apply right away."),
     diagnosticsSection(),
+  );
+
+  scroll.replaceChildren(
+    license.settingsSection(),
+    h(
+      "section",
+      { class: "settings" },
+      h("h2", null, "Downloads"),
+      row("Keep folder structure", "Off puts every file straight into one folder.", toggle(s.keepStructure, "Keep folder structure", (v) => void saveSettings({ keepStructure: v }))),
+      row("Skip files already downloaded", "Files already on disk with the same name are not downloaded again.", toggle(s.skipDownloaded, "Skip already downloaded files", (v) => void saveSettings({ skipDownloaded: v }))),
+      row("Notify when done", "A desktop notification with how many files were saved.", toggle(s.notify, "Notify when a download finishes", (v) => void saveSettings({ notify: v }))),
+    ),
+    advanced,
   );
 }
 

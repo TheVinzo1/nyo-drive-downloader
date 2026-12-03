@@ -55,14 +55,16 @@ const click = async (loc) => {
 
 await page.goto(`chrome-extension://${extId}/sidepanel/index.html`);
 await pause(800);
-check(/Cookie mode: uses the Google account/.test(await page.locator(".mode-line").innerText()), "panel says cookie mode, no setup");
+check(/Paste a folder link/.test(await page.locator(".intro").innerText()) && (await page.locator(".mode-line").count()) === 0, "intro is short and shows no mode line in cookie mode");
 await page.screenshot({ path: `${shots}/1-cookie-intro.png` });
 
 await click(page.locator("#folder-link"));
 await page.keyboard.type(LINK, { delay: 15 });
 await click(page.locator('button:has-text("Settings")'));
+check((await page.locator('select[aria-label="Connection"]').isVisible()) === false, "Connection is tucked under Advanced settings");
+await click(page.locator('summary:has-text("Advanced settings")'));
 check((await page.locator('select[aria-label="Connection"]').inputValue()) === "cookie", "Connection setting defaults to cookie mode");
-const connectionText = () => page.locator(".setting").first().locator(".d").innerText();
+const connectionText = () => page.locator(".advanced .setting").first().locator(".d").innerText();
 await page.selectOption('select[aria-label="Connection"]', "api");
 await pause(300);
 check(/OAuth client/.test(await connectionText()), "Connection description follows the switch to API mode", await connectionText());
