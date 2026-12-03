@@ -183,7 +183,7 @@ const fake = startFakeGoogle();
     await sw.evaluate((l) => globalThis.nyo.scan(l), form);
     const r = await sw.evaluate(async () => (await chrome.storage.local.get("scan:result"))["scan:result"]);
     check(r.files.length === 2 && r.root.authUser === "2", `scan lists the folder with account 2 for ${form.replace("https://drive.google.com", "")}`, `${r.files.length} files, authUser ${r.root.authUser}`);
-    check(efvRequests().every((u) => /authuser=2/.test(u)), "the listing request carries authuser=2", efvRequests().join(" "));
+    check(efvRequests().length > 0 && efvRequests().every((u) => u.startsWith("/u/2/embeddedfolderview")), "the listing request uses the /u/2/ address", efvRequests().join(" "));
   }
   const noAccount = await sw.evaluate((l) => globalThis.nyo.diagnose(l), `https://drive.google.com/drive/folders/${ACCT2_ID}`);
   check(/FAIL\s+List the folder.*without a file list.*title "Google Drive - You need access"/.test(noAccount), "with the default account, the listing step explains what came back instead of a list", noAccount.split("\n").find((l) => /List the folder/.test(l)));
@@ -192,7 +192,7 @@ const fake = startFakeGoogle();
   fake.log.length = 0;
   await sw.evaluate((l) => globalThis.nyo.scan(l), `https://drive.google.com/drive/u/2/folders/${ACCT2_ID}`);
   const viaPrefix = await sw.evaluate(async () => (await chrome.storage.local.get("scan:result"))["scan:result"]);
-  check(viaPrefix.files.length === 2 && efvRequests().some((u) => u.startsWith("/u/2/embeddedfolderview")), "if Drive ignores authuser=, the /u/2/ address is tried and works", efvRequests().join(" "));
+  check(viaPrefix.files.length === 2 && efvRequests().every((u) => u.startsWith("/u/2/embeddedfolderview")), "when Drive answers authuser= with a Redirecting page (real Drive), the /u/2/ address lists the folder", efvRequests().join(" "));
   fake.setHonorAuthuserParam(true);
   await close();
 }

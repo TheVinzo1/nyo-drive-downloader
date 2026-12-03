@@ -9,6 +9,9 @@ const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, imp
 const GDOWN = fixture("embeddedfolderview-gdown.html");
 const SLIDES = fixture("embeddedfolderview-slides.html");
 const FILE_ID = fixture("embeddedfolderview-file-id.html");
+/** Shape of what real Drive sent for embeddedfolderview?id=…&authuser=3 (Dec 2026): HTTP 200, ~630 bytes, no list. */
+const REDIRECTING =
+  '<html><head><title>Redirecting...</title><meta http-equiv="refresh" content="0; url=https://drive.google.com/u/3/embeddedfolderview?id=x"></head><body><script>location.replace("https://drive.google.com/u/3/embeddedfolderview?id=x")</script></body></html>';
 
 /** Build a page in the same shape as the real one, for cases the fixtures do not cover. */
 function page(title: string, entries: { id: string; href: string; icon?: string; name: string }[]): string {
@@ -140,35 +143,54 @@ describe("CookieDriveReader", () => {
     expect(folderViewUrl({ id: "abc" })).toBe("https://drive.google.com/embeddedfolderview?id=abc");
   });
 
-  it("knows a second address form for numbered accounts: the /u/N/ path prefix", () => {
+  it("for numbered accounts, tries the /u/N/ path prefix first, then authuser=", () => {
     expect(listingPageUrls({ id: "abc", resourceKey: "0-k" }, "2")).toEqual([
-      "https://drive.google.com/embeddedfolderview?id=abc&resourcekey=0-k&authuser=2",
       "https://drive.google.com/u/2/embeddedfolderview?id=abc&resourcekey=0-k",
+      "https://drive.google.com/embeddedfolderview?id=abc&resourcekey=0-k&authuser=2",
     ]);
     expect(listingPageUrls({ id: "abc" })).toEqual(["https://drive.google.com/embeddedfolderview?id=abc"]);
     expect(listingPageUrls({ id: "abc" }, "me@example.com")).toEqual(["https://drive.google.com/embeddedfolderview?id=abc&authuser=me%40example.com"]);
   });
 
-  it("tries the /u/N/ address when the authuser address has no file list, and uses it", async () => {
+  it("lists a numbered account's folder with one /u/N/ request (real Drive answers authuser= with a redirect page)", async () => {
     const urls: string[] = [];
     const f = vi.fn(async (u: RequestInfo | URL) => {
       urls.push(String(u));
-      return String(u).includes("/u/2/") ? htmlResponse(GDOWN, 200, String(u)) : htmlResponse("<html><head><title>Google Drive - You need access</title></head><body></body></html>", 200, String(u));
+      return String(u).includes("/u/2/") ? htmlResponse(GDOWN, 200, String(u)) : htmlResponse(REDIRECTING, 200, String(u));
     });
     const r = new CookieDriveReader({ fetch: f as unknown as typeof fetch, authUser: "2" });
     expect((await r.getFile({ id: "rootId12345" })).name).toBe("gdown");
-    expect(urls).toEqual(["https://drive.google.com/embeddedfolderview?id=rootId12345&authuser=2", "https://drive.google.com/u/2/embeddedfolderview?id=rootId12345"]);
+    expect(urls).toEqual(["https://drive.google.com/u/2/embeddedfolderview?id=rootId12345"]);
+  });
+
+  it("falls back to authuser= when the /u/N/ address answers 404, and keeps the 404 when both fail", async () => {
+    const ok = vi.fn(async (u: RequestInfo | URL) => (String(u).includes("/u/2/") ? htmlResponse("<html>404</html>", 404, String(u)) : htmlResponse(GDOWN, 200, String(u))));
+    expect((await new CookieDriveReader({ fetch: ok as unknown as typeof fetch, authUser: "2" }).getFile({ id: "rootId12345" })).name).toBe("gdown");
+    const bad = vi.fn(async (u: RequestInfo | URL) => htmlResponse("<html>404</html>", 404, String(u)));
+    await expect(new CookieDriveReader({ fetch: bad as unknown as typeof fetch, authUser: "2" }).getFile({ id: "rootId12345" })).rejects.toMatchObject({ status: 404 });
+    expect(bad).toHaveBeenCalledTimes(2);
+  });
+
+  it("falls back to authuser= when the /u/N/ address has no file list", async () => {
+    const urls: string[] = [];
+    const f = vi.fn(async (u: RequestInfo | URL) => {
+      urls.push(String(u));
+      return String(u).includes("/u/2/") ? htmlResponse("<html><head><title>Google Drive - You need access</title></head><body></body></html>", 200, String(u)) : htmlResponse(GDOWN, 200, String(u));
+    });
+    const r = new CookieDriveReader({ fetch: f as unknown as typeof fetch, authUser: "2" });
+    expect((await r.getFile({ id: "rootId12345" })).name).toBe("gdown");
+    expect(urls).toEqual(["https://drive.google.com/u/2/embeddedfolderview?id=rootId12345", "https://drive.google.com/embeddedfolderview?id=rootId12345&authuser=2"]);
   });
 
   it("when neither address has a list, describes the page without names and says both were tried", async () => {
     const f = vi.fn(async (u: RequestInfo | URL) =>
-      String(u).includes("/u/2/") ? htmlResponse("<html>404</html>", 404, String(u)) : htmlResponse("<html><head><title>My Private Folder</title></head><body></body></html>", 200, String(u)),
+      String(u).includes("/u/2/") ? htmlResponse("<html><head><title>My Private Folder</title></head><body></body></html>", 200, String(u)) : htmlResponse("<html>404</html>", 404, String(u)),
     );
     const r = new CookieDriveReader({ fetch: f as unknown as typeof fetch, authUser: "2" });
     const err = (await r.getFile({ id: "rootId12345" }).then(() => null, (e: unknown) => e)) as Error;
     expect(err).toBeInstanceOf(DrivePageError);
     expect(err.message).toMatch(/HTTP 200.*title hidden.*no flip-entries/);
-    expect(err.message).toMatch(/also tried \/u\/2\/: HTTP 404/);
+    expect(err.message).toMatch(/also tried authuser=2: HTTP 404/);
     expect(err.message).not.toMatch(/My Private Folder|rootId12345/);
   });
 
