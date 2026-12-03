@@ -66,7 +66,7 @@ export type ActivateCode = "empty" | "invalid" | "limit" | "unreachable" | "misc
 export type ActivateResult = { ok: true; view: LicenseView } | { ok: false; code: ActivateCode; error: string };
 
 const MAX_KEY_LENGTH = 200;
-const ACTIVATION_LABEL = "NyoDriveDown";
+const ACTIVATION_LABEL = "Nyo Drive Assistant";
 
 export function normalizeKey(raw: string): string | null {
   const key = String(raw ?? "").replace(/\s+/g, "");
@@ -147,14 +147,14 @@ export function describeLicense(ev: Evaluation, record: StoredLicense | null, cf
         ...base,
         nextCheckAt: ev.dueAt,
         graceEndsAt: ev.graceEndsAt,
-        message: `License active. NyoDriveDown could not re-check it with Polar yet (offline or Polar busy). It keeps working until ${formatDate(ev.graceEndsAt as number)} and re-checks on its own as soon as it can.`,
+        message: `License active. Nyo Drive Assistant could not re-check it with Polar yet (offline or Polar busy). It keeps working until ${formatDate(ev.graceEndsAt as number)} and re-checks on its own as soon as it can.`,
       };
     case "needs-check":
       return {
         ...base,
         graceEndsAt: ev.graceEndsAt,
         message:
-          "NyoDriveDown has not been able to re-check your license for a while. Connect to the internet and press Check again. A download that is already running is not affected.",
+          "Nyo Drive Assistant has not been able to re-check your license for a while. Connect to the internet and press Check again. A download that is already running is not affected.",
       };
     case "invalid":
       return { ...base, message: record?.reason === "expired" ? INVALID_TEXT.expired : INVALID_TEXT.default };
@@ -170,8 +170,8 @@ const INVALID_TEXT = {
 const ACTIVATE_TEXT = {
   empty: "Paste your license key first.",
   invalid:
-    "Polar did not accept that key for NyoDriveDown. Check you copied the whole key from your receipt or email. A refunded, disabled or expired key does not work.",
-  misconfigured: "Licensing is not set up in this build of NyoDriveDown (the Polar organization or benefit ID is missing). Please contact the seller.",
+    "Polar did not accept that key for Nyo Drive Assistant. Check you copied the whole key from your receipt or email. A refunded, disabled or expired key does not work.",
+  misconfigured: "Licensing is not set up in this build of Nyo Drive Assistant (the Polar organization or benefit ID is missing). Please contact the seller.",
   rejected: "Polar rejected the license request, so this build may be set up wrong. Please contact the seller.",
   busy: "Polar is busy right now. Please try again in a minute.",
   offline: "Could not reach Polar to check the key. Check your internet connection and try again.",

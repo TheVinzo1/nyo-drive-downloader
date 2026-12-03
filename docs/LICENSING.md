@@ -1,4 +1,4 @@
-# Selling NyoDriveDown with Polar license keys
+# Selling Nyo Drive Assistant with Polar license keys
 
 For the owner. Plain steps, exact clicks, and an honest note on what this does and does not protect.
 
@@ -18,22 +18,22 @@ For the owner. Plain steps, exact clicks, and an honest note on what this does a
 > open PRs merge. If Polar stays closed to this product, the provider-specific parts are small: `src/lib/license.ts`
 > (the three HTTP calls and response parsing), `src/lib/license-config.ts`, the host permission in `manifest.json`,
 > the ID checks in `scripts/license-flag.mjs` and `scripts/build.mjs`, and the wording in
-> `src/sidepanel/license-ui.ts`. The gate, the 7-day re-check and grace, the runtime, the build flag and the tests of
+> `src/sidepanel/license-ui.ts`. The gate, the daily re-check and grace, the runtime, the build flag and the tests of
 > that logic are not tied to Polar.
 
 ## 1. How it works (30 seconds)
 
 1. Someone buys (or is given) the product on Polar. Polar emails the receipt and shows the **license key** in the
    customer portal.
-2. They paste it in the side panel (the **License** block in Settings, or the card that appears after a scan) and press
+2. They paste it in the side panel (the card at the top of the side panel, the box at the top of the Drive page panel, or the **License** block in Settings) and press
    **Activate**.
 3. The extension calls Polar's public endpoint `POST /v1/customer-portal/license-keys/activate` once per computer. This
    takes one of the key's **computer slots** (you choose the limit in Polar, section 3). It then validates the key with
    that activation. The result is saved on that PC with a timestamp.
-4. About every **7 days** it checks again quietly (a Chrome alarm, plus whenever someone presses Start and a check is
+4. About **once a day** it checks again quietly (an hourly Chrome alarm that re-checks once the key is due, plus whenever someone presses Start and a check is
    due). A refund that revokes the key, a disabled or expired key, a removed activation, or an ended subscription
    locks downloads at the next check.
-5. If a check cannot complete (offline, Polar down, rate limit) it keeps working for **14 more days**, then asks the user
+5. If a check cannot complete (offline, Polar down, rate limit) it keeps working for **3 more days**, then asks the user
    to connect and press **Check again**. A failed check never locks a paying user out by itself.
 6. A batch that is already downloading is **never** interrupted, whatever happens to the license.
 7. **Deactivate** in Settings frees that computer's slot at Polar, so the customer can move to a new PC.
@@ -52,9 +52,9 @@ holds a Polar access token, and never should).
 |---|---|---|
 | `POLAR_ORGANIZATION_ID` | **Filled in** (`76023dac-513a-4229-b6ab-72b39b4f9478`) | Your Polar organization ID. |
 | `POLAR_BENEFIT_ID` | **Filled in** (`4f9574e6-f04a-44ac-a98f-f4fda644e2dd`) | The ID of your **License Keys** benefit. Keys from any other benefit are rejected. |
-| `PURCHASE_URL` | **Filled in** (`https://buy.polar.sh/polar_cl_wD7HXAo1756914YYCpbOkkc51swxXWKDxo5Hp0ps9jr`) | Your Polar checkout link. The prompt shows a "Get a license" link to it. |
-| `CHECK_INTERVAL_DAYS` | `7` (default, optional) | How often the key is re-checked. |
-| `OFFLINE_GRACE_DAYS` | `14` (default, optional) | Extra days it keeps working when a re-check cannot complete. |
+| `PURCHASE_URL` | **Filled in** (`https://buy.polar.sh/polar_cl_wD7HXAo1756914YYCpbOkkc51swxXWKDxo5Hp0ps9jr`) | Your Polar checkout link. The license card and the Drive page panel show a "Buy a license" link to it. |
+| `CHECK_INTERVAL_DAYS` | `1` | How often the key is re-checked. |
+| `OFFLINE_GRACE_DAYS` | `3` | Extra days it keeps working when a re-check cannot complete. |
 
 The device limit is **not** in the code: it is the benefit's **Limit Activations** setting in Polar (section 3), so
 you can change it without rebuilding, and the change applies to keys already sold.
@@ -92,16 +92,16 @@ a real Polar account from here, so treat the labels as a guide and tell me if on
    `POLAR_ORGANIZATION_ID`. (Terminal alternative: `polar organizations list`.)
 4. **Create the license benefit first.** Open **Catalog, then Benefits**, press **Create Benefit**, choose
    **License Keys** as the type, and set:
-   * **Description**: "NyoDriveDown license".
+   * **Description**: "Nyo Drive Assistant license".
    * **Key prefix** (optional): for example `NYO`.
    * **Expires**: leave **off** for a lifetime license.
-   * **Limit Activations**: turn **on** and enter **3** (desktop, laptop, one spare). This is the device limit.
+   * **Limit Activations**: turn **on** and enter **2** (the live product uses 2). This is the device limit.
    * **Enable user to deactivate instances via Polar**: turn **on**. Customers can then free a computer themselves in
      the customer portal when they replace a PC, so you get fewer support emails.
    * **Limit Usage**: leave **off**. The extension never consumes usage.
    Press **Create**.
 5. **Create the product at the launch price.** Open **Catalog, then Products**, press **New Product**. Name:
-   "NyoDriveDown". Add the description and image. Pricing: **One-time purchase**, fixed price **$5**. Under
+   "Nyo Drive Assistant". Add the description and image. Pricing: **One-time purchase**, fixed price **$5**. Under
    **Benefits**, attach the license benefit from step 4. Press **Create**.
 6. **Copy the benefit ID** (open the benefit under Catalog, then Benefits; it is in the page address and the details
    panel; `polar benefits list` also shows it) into `POLAR_BENEFIT_ID`.
@@ -124,7 +124,7 @@ A free key is an ordinary key from a $0 order, so it verifies exactly like a pai
 1. Polar: **Catalog, then Discounts**, press **New Discount**.
 2. **Name** it (for example "Agency free"), set a **Code** (3-256 letters and digits, such as `AGENCYNYO`), choose
    **Percentage discount** and enter **100**.
-3. Restrict it to the NyoDriveDown product (**Products**), and set **Maximum redemptions per customer** to **1**.
+3. Restrict it to the Nyo Drive Assistant product (**Products**), and set **Maximum redemptions per customer** to **1**.
    Optional: **Maximum number of redemptions** (for example 20) and **Ends at**.
 4. Send the member your checkout link and the code (or add `?discount_code=AGENCYNYO` to the link). They enter their
    email, pay $0, and get the key like any customer. You see them under **Sales, then Orders**.
@@ -143,7 +143,7 @@ Free keys take computer slots like any other (the Limit Activations setting).
 
 **Default policy in this repo: refund, and revoke the key.** If you refund a one-time purchase and leave Polar's
 **Revoke Benefits** option ticked (it is preselected in the dashboard), the key becomes **revoked** and stops
-validating. The extension locks downloads for that customer at its next check (up to 7 days, or immediately on
+validating. The extension locks downloads for that customer at its next check (within about a day, or immediately on
 **Check again** or the next Start). A download batch that is already running finishes.
 
 * **Refund:** **Sales, then Orders**, open the order, **Refund order**, pick a reason, keep **Revoke Benefits** ticked,
@@ -197,7 +197,7 @@ I could **not** do this part: it needs your Polar account. Everything else was t
 10. Raw checks from a terminal (replace the values):
     `curl -X POST https://api.polar.sh/v1/customer-portal/license-keys/validate -H "Content-Type: application/json" -H "Polar-Version: 2026-10" -d '{"key":"YOUR_KEY","organization_id":"YOUR_ORG","benefit_id":"YOUR_BENEFIT"}'`
 11. **Offline:** turn Wi-Fi off after activating. Everything keeps working. (To see the grace message you would have to
-    wait 7 days; the unit tests and the smoke test cover that by moving the clock.)
+    wait a day; the unit tests and the smoke test cover that by moving the clock.)
 
 ## 7. Device counting (the tradeoff)
 
@@ -210,7 +210,7 @@ Polar enforces the limit itself, server-side, so the extension does not have to 
 * A **reinstall** of Chrome or the extension (or "clear extension data") forgets the activation ID, so the next
   Activate takes a **new** slot while the old one stays taken until freed. The customer frees it in the portal if you
   enabled that option, or you remove it in the License Keys tab. That is the price of having no accounts or server.
-* **3** computers is a middle path. Lower stops sharing but creates support mail; higher is friendlier but shares more
+* **2** computers (the live setting) suits one person with a desktop and a laptop. Lower stops sharing but creates support mail; higher is friendlier but shares more
   easily. Change it any time in Polar (Limit Activations); it applies to keys already sold.
 * Polar also lets two activations race; at worst a customer briefly gets one more than the limit. Harmless.
 * If a key has **no** activation limit, the extension still works: it validates the key without taking any slot.

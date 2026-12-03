@@ -15,7 +15,7 @@ await page.goto(`chrome-extension://${extId}/sidepanel/index.html`);
 await page.screenshot({ path: `${shots}/1-empty.png` });
 
 await page.fill("#folder-link", "hello");
-await page.click("text=Scan");
+await page.click('button:has-text("Scan")');
 console.log("bad link message:", await page.locator(".error").innerText());
 
 await page.fill("#folder-link", "https://drive.google.com/drive/folders/root");

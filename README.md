@@ -1,10 +1,10 @@
-# NyoDriveDown
+# Nyo Drive Assistant
 
 Chrome extension (Manifest V3) that downloads a whole Google Drive folder **file by file, no zip**, keeping the
 folder structure. Built for very large folders: it scans recursively, queues every file, and lets Chrome stream
 each one to disk, with pause, resume, retry and a progress panel.
 
-**No setup needed:** by default NyoDriveDown works in **cookie mode**. It uses the Google account you are
+**No setup needed:** by default Nyo Drive Assistant works in **cookie mode**. It uses the Google account you are
 already signed in to in Chrome, so there is no Google Cloud project and no sign-in window. If cookie mode ever
 breaks (Google changes its pages), switch to **API mode** in Settings; that backup uses the official Drive
 API and needs a one-time OAuth setup. Settings → **Diagnostics** shows which step fails.

@@ -1,17 +1,17 @@
-// Everything the owner edits to sell NyoDriveDown with Polar license keys. See docs/LICENSING.md.
+// Everything the owner edits to sell Nyo Drive Assistant with Polar license keys. See docs/LICENSING.md.
 // Nothing here is secret: these IDs ship inside every copy of the extension, and the Polar endpoints used here
 // need no access token. Never put a Polar access token in this repo or in the extension.
 
 /**
  * Your Polar organization ID (Polar: Settings, Identifiers, or `polar organizations list`). Stops a key from
- * another Polar organization unlocking NyoDriveDown. While this is still the placeholder, the license gate
+ * another Polar organization unlocking Nyo Drive Assistant. While this is still the placeholder, the license gate
  * switches itself off, because no real key could be checked.
  */
 export const POLAR_ORGANIZATION_ID = "76023dac-513a-4229-b6ab-72b39b4f9478";
 
 /**
- * The ID of the License Keys benefit you attached to the NyoDriveDown product (Polar: Catalog, Benefits, open it,
- * copy the ID from its page or URL). Stops a key for another product of yours unlocking NyoDriveDown.
+ * The ID of the License Keys benefit you attached to the Nyo Drive Assistant product (Polar: Catalog, Benefits, open it,
+ * copy the ID from its page or URL). Stops a key for another product of yours unlocking Nyo Drive Assistant.
  */
 export const POLAR_BENEFIT_ID = "4f9574e6-f04a-44ac-a98f-f4fda644e2dd";
 
@@ -21,14 +21,14 @@ export const POLAR_BENEFIT_ID = "4f9574e6-f04a-44ac-a98f-f4fda644e2dd";
  */
 
 /** Re-check the key with Polar this often (refunds, disabled keys and removed devices are noticed within about this long). */
-export const CHECK_INTERVAL_DAYS = 7;
+export const CHECK_INTERVAL_DAYS = 1;
 
 /**
  * If a re-check cannot reach Polar (offline, rate limited, Polar down), the license keeps working this many days
  * after the check became due. The longest a licensed user can work fully offline is
  * CHECK_INTERVAL_DAYS + OFFLINE_GRACE_DAYS days after their last successful check.
  */
-export const OFFLINE_GRACE_DAYS = 14;
+export const OFFLINE_GRACE_DAYS = 3;
 
 /** Do not hit Polar more than once per this many hours while it keeps failing (no hammering, no lock-out). */
 export const RETRY_AFTER_FAILURE_HOURS = 1;

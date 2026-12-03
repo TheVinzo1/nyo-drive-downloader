@@ -1,4 +1,4 @@
-# NyoDriveDown - manual test plan
+# Nyo Drive Assistant - manual test plan
 
 Run this after finishing `SETUP.md` steps 1 to 4. Each test says what to prepare, what to click, and what you
 should see. Tick the box when it passes. If one fails, write down the test number and what the panel said,
@@ -31,8 +31,8 @@ Prepare: a folder in **My Drive** with a few files, at least one Google Doc, and
    If it fails at "List the folder", also press **Save listing page** and send that file (it contains the file
    and folder names of this folder, nothing else private). Repeat once with a folder link copied while Drive
    shows the same `/u/<n>/` account, if you use several Google accounts.
-4. Also open `chrome://extensions` → NyoDriveDown → **service worker** → Console: the same steps appear
-   as `[NyoDriveDown] diagnostics:` lines.
+4. Also open `chrome://extensions` → Nyo Drive Assistant → **service worker** → Console: the same steps appear
+   as `[Nyo Drive Assistant] diagnostics:` lines.
 
 - [ ] pass
 
@@ -41,7 +41,7 @@ Prepare: a folder in **My Drive** with a few files, at least one Google Doc, and
 Prepare: in Drive create a folder `T1 five files` with 5 small files of different kinds (a photo, a PDF,
 a text file, a video of a few MB, a zip).
 
-1. Open the folder in Drive. The NyoDriveDown panel is at the bottom right (status READY).
+1. Open the folder in Drive. The Nyo Drive Assistant panel is at the bottom right (status READY).
 2. Click **Scan folder**. Expected: status SCANNED.
 3. Expected: the panel shows `5 files found` and the breakdown line. In cookie mode the size line says the size
    is unknown (sizes show as **?** in the file list) because Drive does not tell sizes before downloading.
@@ -91,7 +91,7 @@ one, add a big Doc (many pages with pictures, over 10 MB as PDF).
 Prepare: ask a friend (or use a second Google account) to share a folder with you, with "Viewer" access. It
 should contain a few files and one subfolder. If you can, also test a folder shared as "Anyone with the link".
 
-1. In Drive open **Shared with me**, open the shared folder and click **Scan folder** in the NyoDriveDown panel.
+1. In Drive open **Shared with me**, open the shared folder and click **Scan folder** in the Nyo Drive Assistant panel.
 2. Expected: scan works, the tree shows the shared content.
 3. Download it. Expected: files land in `DL\<shared folder name>\...`.
 4. If the owner disabled downloading for viewers: cookie mode cannot see that during the scan (the Drive API
@@ -107,7 +107,7 @@ Prepare: a folder `T5 big` with one file larger than 5 GB (a video or a disk ima
 You need that much free space on the DL drive.
 
 1. Scan the folder and start the download.
-2. Big files trigger Google's "can't scan this file for viruses" page. Expected: NyoDriveDown handles it by
+2. Big files trigger Google's "can't scan this file for viruses" page. Expected: Nyo Drive Assistant handles it by
    itself. You may briefly see the file retry once; after that the real file downloads with speed and ETA.
 3. Wait until the big file shows a few hundred MB, then switch Wi-Fi off (or unplug the cable) for about
    60 seconds.
@@ -135,18 +135,18 @@ Prepare: one folder with **more than 100 files directly inside it** (not in subf
 one with more than 1,000. (Quick way: upload a folder of many small photos.)
 
 1. In Drive, open the folder, select all files (Ctrl+A) and note the count Drive shows.
-2. Scan it in NyoDriveDown. Expected: the file count matches Drive's count exactly.
-3. Tell the developer both numbers either way (for example "Drive 1,234, NyoDriveDown 1,234").
-4. If NyoDriveDown shows fewer: use API mode (SETUP.md, optional backup mode) for big folders until it is fixed.
+2. Scan it in Nyo Drive Assistant. Expected: the file count matches Drive's count exactly.
+3. Tell the developer both numbers either way (for example "Drive 1,234, Nyo Drive Assistant 1,234").
+4. If Nyo Drive Assistant shows fewer: use API mode (SETUP.md, optional backup mode) for big folders until it is fixed.
 
-- [ ] pass (count: Drive ______ / NyoDriveDown ______)
+- [ ] pass (count: Drive ______ / Nyo Drive Assistant ______)
 
 ## Test 7 - Several Google accounts (real-Google unknown)
 
 Prepare: Chrome signed in to two Google accounts; a folder that only the **second** account can open.
 
 1. In Drive switch to the second account (the address then contains `/u/1/`), open the folder, copy the
-   address (or click the NyoDriveDown button there).
+   address (or click the Nyo Drive Assistant button there).
 2. Scan and download a few files. Expected: it works, and the files are the right ones.
 3. Now remove `/u/1` from the address (so it points at the first account) and scan. Expected: a clear
    "Folder not found, or the signed-in Google account cannot open it" (or sign-in) message, not a crash.
@@ -190,11 +190,11 @@ Prepare: Chrome signed in to two Google accounts; a folder that only the **secon
 
 ## Extra checks (quick)
 
-- [ ] Panel shows no `Bearer`/access token text anywhere, and `chrome://extensions` -> NyoDriveDown ->
+- [ ] Panel shows no `Bearer`/access token text anywhere, and `chrome://extensions` -> Nyo Drive Assistant ->
   service worker console shows no token either.
 - [ ] A file named `a:b?.txt` in Drive is saved as `ab.txt` (Windows does not allow `: ?`, so those characters are dropped).
 - [ ] Two files with the same name in one Drive folder are both downloaded (`x.txt` and `x (2).txt`).
-- [ ] Right-click a Drive folder link (for example in an email) -> "Download folder with NyoDriveDown
+- [ ] Right-click a Drive folder link (for example in an email) -> "Download folder with Nyo Drive Assistant
   (no zip)" opens the panel and scans it.
 - [ ] **Cancel** stops everything; **New folder** returns to the start screen.
 - [ ] Settings (including Connection) survive closing and reopening Chrome.

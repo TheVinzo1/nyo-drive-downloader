@@ -13,7 +13,7 @@ export async function showBatchNotification(batch: HistoryBatch): Promise<void> 
       priority: 0,
     });
   } catch (e) {
-    console.warn("[NyoDriveDown] could not show the notification", e);
+    console.warn("[Nyo Drive Assistant] could not show the notification", e);
   }
 }
 

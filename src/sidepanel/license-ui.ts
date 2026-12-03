@@ -1,4 +1,4 @@
-// Side panel part of the license gate: the "License" block in Settings and the activation prompt on the main view.
+// Side panel part of the license gate: the "License" block in Settings and the activation card at the top of the main view.
 // Self-contained: main.ts only calls refresh(), settingsSection(), prompt() and blocks(). The key typed here goes
 // to the service worker in one message and is never kept after Activate, rendered, or logged.
 import type { LicenseInfo } from "../lib/license-gate";
@@ -91,9 +91,11 @@ export function createLicenseUi(call: Call, rerender: () => void) {
   }
 
   const errorLine = () => (error ? h("p", { class: "error", role: "alert" }, error) : null);
-  const buyLink = () => (info?.purchaseUrl ? h("a", { class: "license-link", href: info.purchaseUrl, target: "_blank", rel: "noopener noreferrer" }, "Get a license") : null);
+  const buyLink = () => (info?.purchaseUrl ? h("a", { class: "license-link", href: info.purchaseUrl, target: "_blank", rel: "noopener noreferrer" }, "Buy a license") : null);
+  /** "No key yet? Buy a license" with the Polar checkout link. */
+  const buyLine = () => (info?.purchaseUrl ? h("p", { class: "license-buy" }, "No key yet? ", buyLink(), h("span", { class: "hint" }, " The key arrives by email right after checkout.")) : null);
 
-  /** The friendly activation card on the main view. Null when nothing needs doing. */
+  /** The activation card, shown first on the main view until a key is active. Null when nothing needs doing. */
   function prompt(): Node | null {
     if (!info || !info.gated || info.licensed) return null;
     const hasKey = info.state !== "none";
@@ -101,21 +103,18 @@ export function createLicenseUi(call: Call, rerender: () => void) {
     return h(
       "section",
       { class: "license-card", "aria-labelledby": "license-prompt-title" },
-      h("h2", { id: "license-prompt-title" }, hasKey ? "License needs attention" : "Activate NyoDriveDown to download"),
-      h("p", { class: "license-lead" }, hasKey ? info.message : "Scanning is free. Paste your license key to start downloading. You only do this once on this computer."),
+      h("h2", { id: "license-prompt-title" }, hasKey ? "Your license needs attention" : "Activate your license"),
+      h("p", { class: "license-lead" }, hasKey ? info.message : "You need a license key to download. Paste it below. You only do this once on each computer."),
       hasKey
         ? h(
             "div",
             { class: "actions-row" },
-            h("button", { class: "btn small primary", type: "button", disabled: !!busy, onclick: () => void run("Checking…", { type: "check-license" }) }, busy === "Checking…" ? "Checking…" : "Check again"),
-            buyLink(),
+            h("button", { class: "btn small", type: "button", disabled: !!busy, onclick: () => void run("Checking…", { type: "check-license" }) }, busy === "Checking…" ? "Checking…" : "Check again"),
           )
         : null,
-      hasKey ? h("p", { class: "hint" }, "Or activate a different key:") : null,
       field.row,
       errorLine(),
-      !hasKey ? buyLink() : null,
-      h("p", { class: "hint" }, "Your key is checked with Polar when you activate and again about once a week. Nothing else is sent anywhere."),
+      buyLine(),
     );
   }
 
@@ -175,8 +174,8 @@ export function createLicenseUi(call: Call, rerender: () => void) {
       has ? h("p", { class: "hint" }, "Use a different key:") : h("p", { class: "hint" }, "Paste the license key from your Polar receipt or email."),
       field.row,
       errorLine(),
-      !has ? buyLink() : null,
-      h("p", { class: "hint" }, "Checked with Polar when you activate and about once a week. If you are offline, NyoDriveDown keeps working for a while, and a download that is already running is never interrupted. Your key stays on this computer and is never included in diagnostics."),
+      !has ? buyLine() : null,
+      h("p", { class: "hint" }, "One key works on up to 2 computers. It is checked with Polar when you activate and about once a day. If you are offline it keeps working for up to 3 days, and a download that is already running is never interrupted. Your key stays on this computer and is never included in diagnostics."),
     );
   }
 

@@ -1,13 +1,13 @@
-# NyoDriveDown - Privacy Policy
+# Nyo Drive Assistant - Privacy Policy
 
 Last updated: 2 December 2026
 
-NyoDriveDown is a Chrome extension that downloads the files of a Google Drive folder, one file at a time, to your computer.
+Nyo Drive Assistant is a Chrome extension that downloads the files of a Google Drive folder, one file at a time, to your computer.
 This policy explains what it does with your data. The short version: **it has no server, no analytics and no tracking, and your data stays on your computer.**
 
 ## What the extension accesses
 
-NyoDriveDown has two ways to connect to Google Drive. **Cookie mode** is the default. **API mode** is an optional backup that you only use if you turn it on in Settings.
+Nyo Drive Assistant has two ways to connect to Google Drive. **Cookie mode** is the default. **API mode** is an optional backup that you only use if you turn it on in Settings.
 
 - **Your Google Drive files and folders.** The extension reads the names, types and IDs of the files inside the folder you ask it to download, and asks Chrome to download those files. It only reads: it cannot change, move or delete anything in your Drive.
 - **Your existing Google session (cookie mode).** In cookie mode the extension sends its requests to Google Drive (`drive.google.com`, `drive.usercontent.google.com`, `docs.google.com` and Google's download servers on `googleusercontent.com`), and Chrome attaches your existing Google sign-in to them, exactly as it does when you open Drive in a tab. The extension never reads, copies, stores or sends your Google cookies or password. It does not even have permission to read cookies.
@@ -43,11 +43,11 @@ The extension only connects to Google's servers: `drive.google.com`, `drive.user
 
 ## Google user data and the Google API Services User Data Policy
 
-In API mode, NyoDriveDown's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. In both modes, data from your Drive is used only to provide the download feature you asked for.
+In API mode, Nyo Drive Assistant's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. In both modes, data from your Drive is used only to provide the download feature you asked for.
 
 ## Your control
 
-In cookie mode, NyoDriveDown can only see what your signed-in Google account can see; sign out of Google in Chrome to stop it. If you used API mode, you can revoke NyoDriveDown's access to your Google account at any time at <https://myaccount.google.com/permissions>. You can remove the extension at any time from `chrome://extensions`.
+In cookie mode, Nyo Drive Assistant can only see what your signed-in Google account can see; sign out of Google in Chrome to stop it. If you used API mode, you can revoke Nyo Drive Assistant's access to your Google account at any time at <https://myaccount.google.com/permissions>. You can remove the extension at any time from `chrome://extensions`.
 
 ## Changes
 

@@ -35,7 +35,8 @@ await page.waitForSelector(".files .dl", { timeout: 15000 });
 await page.screenshot({ path: `${raw}/3.png` });
 await page.waitForSelector('button:has-text("New folder")', { timeout: 60000 });
 await page.screenshot({ path: `${raw}/4.png` });
-await page.click('button:has-text("Settings")');
+await page.click('.link-btn:has-text("Settings")');
+await page.click('summary:has-text("Advanced settings")');
 // The run above needs the fake Drive API; the Store picture should show the default connection.
 await page.selectOption('select[aria-label="Connection"]', "cookie");
 await page.waitForTimeout(300);
@@ -44,15 +45,14 @@ await close();
 fake.close?.();
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const FONT = "Segoe UI, Helvetica Neue, Arial, sans-serif";
 const caption = (title, lines) => `
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="800">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#14171c"/><stop offset="1" stop-color="#0b0d10"/></linearGradient></defs>
-  <rect width="840" height="800" fill="url(#g)"/>
-  <rect x="80" y="250" width="64" height="8" rx="4" fill="#c5f246"/>
-  <text x="80" y="340" font-family="Inter" font-weight="700" font-size="56" fill="#e9ecef">${esc(title[0])}</text>
-  <text x="80" y="408" font-family="Inter" font-weight="700" font-size="56" fill="#e9ecef">${esc(title[1] ?? "")}</text>
-  ${lines.map((l, i) => `<text x="80" y="${470 + i * 38}" font-family="Inter" font-weight="400" font-size="26" fill="#9aa3ad">${esc(l)}</text>`).join("\n  ")}
-  <text x="80" y="730" font-family="Inter" font-weight="600" font-size="24" fill="#c5f246">NyoDriveDown</text>
+  <rect width="840" height="800" fill="#F7F6F3"/>
+  <text x="80" y="340" font-family="${FONT}" font-weight="700" font-size="56" letter-spacing="-1.5" fill="#111111">${esc(title[0])}</text>
+  <text x="80" y="408" font-family="${FONT}" font-weight="700" font-size="56" letter-spacing="-1.5" fill="#111111">${esc(title[1] ?? "")}</text>
+  ${lines.map((l, i) => `<text x="80" y="${470 + i * 38}" font-family="${FONT}" font-weight="400" font-size="26" fill="#787774">${esc(l)}</text>`).join("\n  ")}
+  <text x="80" y="730" font-family="${FONT}" font-weight="600" font-size="24" fill="#111111">Nyo Drive Assistant</text>
 </svg>`;
 
 const shots = [
@@ -60,15 +60,15 @@ const shots = [
   ["2-confirm-size", ["Check the size,", "then start"], ["It tells you how much free disk space", "the download needs before it begins."]],
   ["3-file-by-file", ["Files, one by one.", "No zips."], ["Folder structure is kept. Pause, resume", "or retry at any time."]],
   ["4-retry-and-report", ["Retry only", "what failed"], ["Export a CSV report of every file", "when the download is done."]],
-  ["5-settings", ["Simple settings"], ["Parallel downloads, Google Docs export,", "skip files you already have."]],
+  ["5-settings", ["Simple settings"], ["The everyday options up front,", "everything else under Advanced."]],
 ];
 for (const [i, [name, title, lines]] of shots.entries()) {
-  await sharp({ create: { width: 1280, height: 800, channels: 3, background: "#0b0d10" } })
+  await sharp({ create: { width: 1280, height: 800, channels: 3, background: "#F7F6F3" } })
     .composite([
       { input: Buffer.from(caption(title, lines)), left: 0, top: 0 },
       { input: `${raw}/${i + 1}.png`, left: 840, top: 0 },
     ])
-    .flatten({ background: "#0b0d10" })
+    .flatten({ background: "#F7F6F3" })
     .png()
     .toFile(resolve(shotsDir, `${name}.png`));
   console.log(`screenshots/${name}.png`);
@@ -77,18 +77,17 @@ for (const [i, [name, title, lines]] of shots.entries()) {
 copyFileSync(resolve(root, "public/icons/icon128.png"), resolve(out, "icon-128.png"));
 const promo = `
 <svg xmlns="http://www.w3.org/2000/svg" width="440" height="280">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b2027"/><stop offset="1" stop-color="#0b0d10"/></linearGradient></defs>
-  <rect width="440" height="280" fill="url(#g)"/>
+  <rect width="440" height="280" fill="#F7F6F3"/>
   <g transform="translate(36 40) scale(0.75)">
-    <rect width="128" height="128" rx="28" fill="#14171c" stroke="#2a2f37" stroke-width="2"/>
-    <path d="M32 78v18a6 6 0 0 0 6 6h52a6 6 0 0 0 6-6V78" fill="none" stroke="#e9ecef" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M64 24v50" fill="none" stroke="#c5f246" stroke-width="11" stroke-linecap="round"/>
-    <path d="M43 55l21 22 21-22" fill="none" stroke="#c5f246" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect width="128" height="128" rx="28" fill="#111111"/>
+    <path d="M26 42a7 7 0 0 1 7-7h20l9 9h33a7 7 0 0 1 7 7v38a7 7 0 0 1-7 7H33a7 7 0 0 1-7-7z" fill="#F7F6F3"/>
+    <path d="M64 55v24" fill="none" stroke="#111111" stroke-width="8" stroke-linecap="round"/>
+    <path d="M53 70l11 11 11-11" fill="none" stroke="#111111" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <text x="36" y="186" font-family="Inter" font-weight="700" font-size="40" fill="#e9ecef">NyoDriveDown</text>
-  <text x="36" y="222" font-family="Inter" font-weight="400" font-size="19" fill="#9aa3ad">Download Drive folders file by file.</text>
-  <text x="36" y="248" font-family="Inter" font-weight="600" font-size="19" fill="#c5f246">No zips. Folder structure kept.</text>
+  <text x="36" y="186" font-family="${FONT}" font-weight="700" font-size="36" letter-spacing="-1" fill="#111111">Nyo Drive Assistant</text>
+  <text x="36" y="222" font-family="${FONT}" font-weight="400" font-size="19" fill="#787774">Download Drive folders file by file.</text>
+  <text x="36" y="248" font-family="${FONT}" font-weight="600" font-size="19" fill="#111111">No zips. Folder structure kept.</text>
 </svg>`;
-await sharp(Buffer.from(promo)).flatten({ background: "#0b0d10" }).png().toFile(resolve(out, "promo-small-440x280.png"));
+await sharp(Buffer.from(promo)).flatten({ background: "#F7F6F3" }).png().toFile(resolve(out, "promo-small-440x280.png"));
 console.log("icon-128.png, promo-small-440x280.png");
 rmSync(raw, { recursive: true, force: true });

@@ -53,10 +53,18 @@ const scan = async (link) => {
   return (await send({ type: "get-scan-result" })).result;
 };
 const runToIdle = async () => {
+  let last;
   const s = await waitFor(async () => {
     const st = await send({ type: "get-state" });
+    last = st.queue;
     return st.queue && st.queue.runState === "idle" ? st : null;
-  }, "queue idle", 60000);
+  }, "queue idle", 60000).catch(async (e) => {
+    console.log("    queue at timeout:", JSON.stringify({ runState: last?.runState, counts: last?.counts, failed: last?.failed }));
+    const st = await send({ type: "get-item-statuses" }).catch(() => null);
+    console.log("    active items:", JSON.stringify(Object.entries(st?.statuses ?? {}).filter(([, v]) => !/done|complete/.test(JSON.stringify(v)))));
+    console.log("    downloads:", JSON.stringify(await sw.evaluate(() => chrome.downloads.search({ state: "in_progress" }).then((d) => d.map((x) => ({ f: x.filename.slice(-60), r: x.bytesReceived, t: x.totalBytes, paused: x.paused, err: x.error }))))));
+    throw e;
+  });
   return s.queue.counts;
 };
 
@@ -78,7 +86,7 @@ console.log("--- side panel activation prompt");
 await panel.reload();
 await panel.locator(".license-card").waitFor({ timeout: 8000 });
 await panel.screenshot({ path: `${shots}/l1-prompt.png` });
-ok("activation prompt is shown after a scan", /Activate NyoDriveDown to download/.test(await panel.locator(".license-card").innerText()));
+ok("activation prompt is shown after a scan", /Activate your license/.test(await panel.locator(".license-card").innerText()));
 await panel.locator("footer .btn.primary", { hasText: "Start" }).click();
 ok("pressing Start without a license sends you to the key box", await panel.evaluate(() => document.activeElement?.id === "license-key-prompt"));
 
@@ -130,7 +138,7 @@ ok("the files downloaded", counts1.done >= 1 && counts1.failed === 0, JSON.strin
 await send({ type: "clear-queue" });
 
 console.log("--- offline grace");
-await setVerifiedDaysAgo(8);
+await setVerifiedDaysAgo(2);
 polar.state.mode = "down";
 let lic = (await send({ type: "check-license" })).license;
 ok("Polar down + check due: still licensed, in grace", lic.state === "grace" && lic.licensed, lic.state);
@@ -141,7 +149,7 @@ await runToIdle();
 await send({ type: "clear-queue" });
 
 polar.state.mode = "ratelimit";
-await setVerifiedDaysAgo(8);
+await setVerifiedDaysAgo(2);
 lic = (await send({ type: "check-license" })).license;
 ok("Polar rate limit (429) does not lock a paying user out", lic.licensed && lic.state === "grace", lic.state);
 polar.state.mode = "garbage";
@@ -178,6 +186,10 @@ const s4 = await send({ type: "start", fileIds: [mediaScan.files[0].id] });
 ok("a new start is blocked and points to the License section", s4.ok === false && /License/.test(s4.error), (s4.error ?? "").slice(0, 80));
 await send({ type: "clear-queue" });
 polar.state.keys[KEYS.OK].status = "granted";
+const s5 = await send({ type: "start", fileIds: [mediaScan.files[0].id] });
+ok("restored at Polar: the next Start re-checks and goes ahead, no Check again needed", s5.ok === true, JSON.stringify(s5).slice(0, 100));
+await runToIdle();
+await send({ type: "clear-queue" });
 lic = (await send({ type: "check-license" })).license;
 ok("restored at Polar and Check again: active again", lic.state === "active" && lic.licensed, lic.state);
 
@@ -219,6 +231,10 @@ await page.setViewportSize({ width: 1280, height: 800 });
 await page.goto("https://drive.google.com/drive/folders/root");
 const root = page.locator("#nyodrivedown-root");
 await root.waitFor({ timeout: 6000 });
+await root.locator(".license-box h3").waitFor({ timeout: 6000 });
+ok("in-page panel opens with the license box first", /Activate your license/.test(await root.locator(".license-box").innerText()));
+ok("...with a Buy a license link to the checkout", /^https:\/\//.test((await root.getByRole("link", { name: "Buy a license" }).getAttribute("href")) ?? ""));
+await page.screenshot({ path: `${shots}/l5b-inpage-license-box.png` });
 await root.getByRole("button", { name: "Scan folder" }).click();
 await page.waitForFunction(() => document.querySelector("#nyodrivedown-root")?.shadowRoot?.querySelector(".status-label")?.textContent === "SCANNED", null, { timeout: 20000 });
 await root.getByRole("button", { name: /Download selected/ }).click();
@@ -227,7 +243,10 @@ await page.screenshot({ path: `${shots}/l6-inpage-blocked.png` });
 ok("in-page panel shows a clear license message when Start is refused", /Scanning is free/.test(await root.locator(".notice").innerText()));
 ok("...with an 'Open license settings' button", await root.getByRole("button", { name: "Open license settings" }).isVisible());
 ok("nothing was queued by the in-page panel", (await send({ type: "get-state" })).queue === null);
-await send({ type: "activate-license", key: KEYS.OK });
+await root.locator(".license-box .key").fill(KEYS.OK);
+await root.locator(".license-box .btn.primary").click();
+await root.locator(".license-box").waitFor({ state: "hidden", timeout: 8000 });
+ok("activating from the in-page license box works and hides the box", (await send({ type: "get-license" })).license.licensed === true);
 await root.getByRole("button", { name: /Download selected/ }).click();
 await page.waitForFunction(() => /DOWNLOADING|FINISHED|DONE/i.test(document.querySelector("#nyodrivedown-root")?.shadowRoot?.querySelector(".status-label")?.textContent ?? ""), null, { timeout: 15000 });
 await page.screenshot({ path: `${shots}/l7-inpage-licensed.png` });

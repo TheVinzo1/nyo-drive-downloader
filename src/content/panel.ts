@@ -7,6 +7,7 @@ import { SelectionModel } from "../lib/selection-model";
 import { buildTree, type TreeNode } from "../lib/tree";
 import { flattenFolders, type FolderRow } from "../lib/tree-flatten";
 import type { HistoryBatch } from "../lib/history";
+import type { LicenseInfo } from "../lib/license-gate";
 import { LARGE_FOLDER, createFiltersView, type FiltersView } from "../sidepanel/filters-view";
 import { historyView } from "../sidepanel/history-view";
 import { h, svg } from "../sidepanel/dom";
@@ -31,7 +32,7 @@ import {
 const ROW_HEIGHT = 36;
 const UI_KEY = "ui:panel";
 
-const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" class="mark" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#14171c"/><path d="M32 78v18a6 6 0 0 0 6 6h52a6 6 0 0 0 6-6V78" fill="none" stroke="#e9ecef" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M64 24v50" fill="none" stroke="#c5f246" stroke-width="11" stroke-linecap="round"/><path d="M43 55l21 22 21-22" fill="none" stroke="#c5f246" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const MARK = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" class="mark" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#111111"/> <path d="M26 42a7 7 0 0 1 7-7h20l9 9h33a7 7 0 0 1 7 7v38a7 7 0 0 1-7 7H33a7 7 0 0 1-7-7z" fill="#F7F6F3"/> <path d="M64 55v24" fill="none" stroke="#111111" stroke-width="8" stroke-linecap="round"/> <path d="M53 70l11 11 11-11" fill="none" stroke="#111111" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const icon = (paths: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const ICON = {
@@ -90,6 +91,10 @@ export function createPanel(): Panel {
   let query = "";
   let notice: { text: string; bad: boolean; license?: boolean } | null = null;
   let confirmCancel = false;
+  let lic: LicenseInfo | null = null;
+  let licBusy = false;
+  let licError = "";
+  let licKey = "";
   let ui: SavedUi = { collapsed: false, listOpen: false, listView: "files", right: 24, bottom: 24 };
   let dead = false;
   let mounted = false;
@@ -116,14 +121,14 @@ export function createPanel(): Panel {
 
   const els = {
     wrap: h("div", { class: "wrap" }),
-    panel: h("section", { class: "window panel", "aria-label": "NyoDriveDown" }),
+    panel: h("section", { class: "window panel", "aria-label": "Nyo Drive Assistant" }),
     filesBtn: h("button", { class: "icon-btn", type: "button", onclick: () => setUi({ listOpen: !ui.listOpen }) }, svg(ICON.list)),
     historyBtn: h("button", { class: "icon-btn", type: "button", title: "Download history", "aria-label": "Download history", "aria-expanded": "false", onclick: () => void toggleHistory() }, svg(ICON.history)),
     history: h("section", { class: "window history-win hidden", "aria-label": "Download history" }),
     historyBody: h("div", { class: "history-body" }),
     viewSeg: h("div", { class: "seg", role: "group", "aria-label": "List view" }),
     filterBox: h("details", { class: "morefilters" }),
-    pill: h("button", { class: "pill", type: "button", id: "nyodrivedown-pill", "aria-label": "Expand NyoDriveDown" }),
+    pill: h("button", { class: "pill", type: "button", id: "nyodrivedown-pill", "aria-label": "Expand Nyo Drive Assistant" }),
     pillText: h("span"),
     pillMeter: h("i", { class: "meter" }),
     head: h("header", { class: "head" }),
@@ -141,6 +146,7 @@ export function createPanel(): Panel {
     progressNote: h("span", { class: "muted note" }),
     progressBytes: h("span", { class: "muted num" }),
     notice: h("p", { class: "notice" }),
+    license: h("div", { class: "license-box hidden" }),
     left: h("button", { class: "btn", type: "button" }),
     right: h("button", { class: "btn primary", type: "button" }),
     list: h("section", { class: "window list", "aria-label": "Files" }),
@@ -158,14 +164,14 @@ export function createPanel(): Panel {
 
   const sidePanelBtn = h("button", { class: "icon-btn", type: "button", title: "Open full side panel", "aria-label": "Open full side panel", onclick: () => void openSidePanel() }, svg(ICON.sidePanel));
   const collapseBtn = h("button", { class: "icon-btn", type: "button", title: "Collapse", "aria-label": "Collapse", onclick: () => setUi({ collapsed: true }) }, svg(ICON.collapse));
-  els.head.append(svg(MARK), h("h2", null, "NyoDriveDown"), els.historyBtn, els.filesBtn, sidePanelBtn, collapseBtn);
+  els.head.append(svg(MARK), h("h2", null, "Nyo Drive Assistant"), els.historyBtn, els.filesBtn, sidePanelBtn, collapseBtn);
   els.status.append(h("span", { class: "dot" }), els.statusLabel, els.detail);
   els.progress.append(
     h("div", { class: "row top" }, els.progressCount, els.progressSpeed),
     bar,
     h("div", { class: "row" }, els.progressNote, els.progressBytes),
   );
-  els.panel.append(els.head, h("div", { class: "body" }, els.status, h("div", null, els.headline, els.sub), els.tabs, els.progress, els.notice, h("div", { class: "actions" }, els.left, els.right)));
+  els.panel.append(els.head, h("div", { class: "body" }, els.license, els.status, h("div", null, els.headline, els.sub), els.tabs, els.progress, els.notice, h("div", { class: "actions" }, els.left, els.right)));
 
   els.pill.append(svg(MARK), els.pillText, els.pillMeter);
   els.pill.addEventListener("click", () => setUi({ collapsed: false }));
@@ -305,7 +311,7 @@ export function createPanel(): Panel {
   function markDead(): void {
     dead = true;
     window.clearTimeout(timer);
-    notice = { text: "NyoDriveDown was updated. Reload this page to keep using it.", bad: true };
+    notice = { text: "Nyo Drive Assistant was updated. Reload this page to keep using it.", bad: true };
     renderAll();
   }
 
@@ -328,6 +334,7 @@ export function createPanel(): Panel {
     const ids = result.files.filter((f) => selected.has(f.id)).map((f) => f.id);
     const r = await call({ type: "start", fileIds: ids });
     if (r && !r.ok) say(r.error, true, r.code === "license-required" ? 20000 : 6000, r.code === "license-required");
+    if (r && !r.ok && r.code === "license-required") els.license.querySelector("input")?.focus();
     else if (r && "queued" in r) {
       if (r.queued === 0) say("Everything selected is already downloaded.");
       else if (r.skipped) say(`${r.skipped.toLocaleString()} already downloaded, skipped.`);
@@ -337,7 +344,7 @@ export function createPanel(): Panel {
 
   async function openSidePanel(diagnose?: string): Promise<void> {
     const r = await call(diagnose ? { type: "open-side-panel", diagnose } : { type: "open-side-panel" });
-    if (r && !r.ok) say("Could not open it. Click the NyoDriveDown icon in the toolbar.", true);
+    if (r && !r.ok) say("Could not open it. Click the Nyo Drive Assistant icon in the toolbar.", true);
   }
 
   async function useApiMode(): Promise<void> {
@@ -581,7 +588,7 @@ export function createPanel(): Panel {
   }
 
   function renderPill(): void {
-    let text = "NyoDriveDown";
+    let text = "Nyo Drive Assistant";
     if (inRun()) text = `${view.done.toLocaleString()} / ${view.total.toLocaleString()} files`;
     else if (view.status === "scanned") text = `${selectionSummary.count.toLocaleString()} files found`;
     else if (view.status === "scanning") text = "Scanning";
@@ -721,6 +728,69 @@ export function createPanel(): Panel {
     );
   }
 
+  // ---------------------------------------------------------------- license box
+  /** Until a key is active, the panel opens with a box to paste it in, so nobody has to find the side panel first. */
+  function renderLicense(): void {
+    const key = JSON.stringify([lic, licError, licBusy]);
+    if (key === licKey) return; // rebuilding would drop what is being typed
+    licKey = key;
+    const show = !!lic && lic.gated && !lic.licensed;
+    els.license.classList.toggle("hidden", !show);
+    if (!show || !lic) return els.license.replaceChildren();
+    const input = h("input", { class: "key", type: "text", placeholder: "Paste your license key", autocomplete: "off", spellcheck: "false", "aria-label": "License key", disabled: licBusy }) as HTMLInputElement;
+    const activate = () => {
+      const typed = input.value;
+      input.value = "";
+      if (typed.trim()) void activateLicense(typed);
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") activate();
+    });
+    const hasKey = lic.state !== "none";
+    const parts: (Node | null)[] = [
+      h("h3", null, hasKey ? "Your license needs attention" : "Activate your license"),
+      h("p", { class: "sub" }, hasKey ? lic.message : "You need a license key to download. Paste it here. Scanning works without one."),
+      hasKey ? h("div", { class: "key-row" }, h("button", { class: "btn", type: "button", disabled: licBusy, onclick: () => void checkLicense() }, licBusy ? "Checking…" : "Check again")) : null,
+      h("div", { class: "key-row" }, input, h("button", { class: "btn primary", type: "button", disabled: licBusy, onclick: activate }, licBusy ? "Activating…" : "Activate")),
+      licError ? h("p", { class: "key-error", role: "alert" }, licError) : null,
+      lic.purchaseUrl ? h("p", { class: "buy" }, "No key yet? ", h("a", { href: lic.purchaseUrl, target: "_blank", rel: "noopener noreferrer" }, "Buy a license")) : null,
+    ];
+    els.license.replaceChildren(...parts.filter((n): n is Node => n !== null));
+  }
+
+  async function activateLicense(key: string): Promise<void> {
+    licBusy = true;
+    licError = "";
+    renderLicense();
+    const r = await call({ type: "activate-license", key });
+    licBusy = false;
+    if (r?.ok && "license" in r) {
+      lic = r.license;
+      if (lic.licensed) say("License activated. You can download now.");
+    } else if (r && !r.ok) licError = r.error;
+    renderLicense();
+  }
+
+  async function checkLicense(): Promise<void> {
+    licBusy = true;
+    licError = "";
+    renderLicense();
+    const r = await call({ type: "check-license" });
+    licBusy = false;
+    if (r?.ok && "license" in r) {
+      lic = r.license;
+      if (lic.licensed) say("License active again. You can download now.");
+    } else if (r && !r.ok) licError = r.error;
+    renderLicense();
+  }
+
+  async function loadLicense(): Promise<void> {
+    if (licBusy) return;
+    const r = await call({ type: "get-license" });
+    if (r?.ok && "license" in r) lic = r.license;
+    renderLicense();
+  }
+
   // ---------------------------------------------------------------- sync with the background
   async function tick(): Promise<void> {
     if (!mounted || dead || busy) return;
@@ -728,6 +798,7 @@ export function createPanel(): Panel {
     try {
       const r = (await call({ type: "get-state" })) as StateResponse | { ok: false; error: string } | null;
       if (!r || !r.ok) return;
+      await loadLicense();
       scan = r.scan;
       queue = r.queue;
       settings = r.settings;

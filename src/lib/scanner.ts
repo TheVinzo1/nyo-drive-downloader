@@ -201,7 +201,7 @@ export async function scanFolder(
     const { path, renamed } = uniq.claim(wanted);
     if (renamed) {
       duplicates.push({ path, name: r.file.name, reason: `Same name as another file in this folder; saved as "${path.split("/").pop()}"` });
-      console.info(`[NyoDriveDown] duplicate name renamed: ${wanted} -> ${path}`);
+      console.info(`[Nyo Drive Assistant] duplicate name renamed: ${wanted} -> ${path}`);
     }
     const mimeType = r.file.mimeType;
     const sf: ScanFile = {

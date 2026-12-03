@@ -62,7 +62,7 @@ await waitLabel("READY");
 ok("starts READY with Scan folder enabled and no download yet", (await root.getByRole("button", { name: "Scan folder" }).isEnabled()) && (await root.getByRole("button", { name: "Download selected" }).isDisabled()));
 const hostile = await page.addStyleTag({ content: "button { background: hotpink !important; border-radius: 0 !important; } body * { font-family: cursive !important; letter-spacing: 6px !important; }" });
 const css = await root.locator(".btn.primary").evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, font: getComputedStyle(el).fontFamily, radius: getComputedStyle(el).borderTopLeftRadius, spacing: getComputedStyle(el.getRootNode().querySelector(".sub")).letterSpacing }));
-ok("Drive page CSS does not leak into the panel", css.bg === "rgb(197, 242, 70)" && !css.font.includes("cursive") && css.radius === "8px" && css.spacing === "normal", JSON.stringify(css));
+ok("Drive page CSS does not leak into the panel", css.bg === "rgb(17, 17, 17)" && !css.font.includes("cursive") && css.radius === "6px" && css.spacing === "normal", JSON.stringify(css));
 await hostile.evaluate((el) => el.remove());
 await page.screenshot({ path: `${shots}/f1-ready.png` });
 
