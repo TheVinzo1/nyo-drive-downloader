@@ -88,7 +88,7 @@ export function createPanel(): Panel {
   let sizes: Record<string, number> = {};
   let tab: TabId = "all";
   let query = "";
-  let notice: { text: string; bad: boolean } | null = null;
+  let notice: { text: string; bad: boolean; license?: boolean } | null = null;
   let confirmCancel = false;
   let ui: SavedUi = { collapsed: false, listOpen: false, listView: "files", right: 24, bottom: 24 };
   let dead = false;
@@ -278,8 +278,8 @@ export function createPanel(): Panel {
     return parseFolderLink(location.href)?.id ?? null;
   }
 
-  function say(text: string, bad = false, ms = 6000): void {
-    notice = { text, bad };
+  function say(text: string, bad = false, ms = 6000, license = false): void {
+    notice = { text, bad, license };
     renderAll();
     window.setTimeout(() => {
       if (notice?.text === text) {
@@ -327,7 +327,7 @@ export function createPanel(): Panel {
     if (!result) return;
     const ids = result.files.filter((f) => selected.has(f.id)).map((f) => f.id);
     const r = await call({ type: "start", fileIds: ids });
-    if (r && !r.ok) say(r.error, true);
+    if (r && !r.ok) say(r.error, true, r.code === "license-required" ? 20000 : 6000, r.code === "license-required");
     else if (r && "queued" in r) {
       if (r.queued === 0) say("Everything selected is already downloaded.");
       else if (r.skipped) say(`${r.skipped.toLocaleString()} already downloaded, skipped.`);
@@ -536,6 +536,7 @@ export function createPanel(): Panel {
     let bad = false;
     if (notice) {
       parts.push(document.createTextNode(notice.text));
+      if (notice.license) parts.push(h("button", { class: "link", type: "button", onclick: () => void openSidePanel() }, "Open license settings"));
       bad = notice.bad;
     } else if (view.status === "finished" || view.status === "stopped" || view.status === "paused" || view.status === "downloading") {
       if (view.failed > 0) {

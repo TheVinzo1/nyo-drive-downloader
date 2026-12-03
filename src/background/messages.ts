@@ -2,6 +2,7 @@ import { buildCsv, type ReportRow } from "../lib/report";
 import type { Request, Response, StateResponse } from "../lib/messages";
 import type { ItemStatus } from "../lib/types";
 import { diagnose, listingPageFile } from "./diagnose";
+import { licenseGate, licenseInfo, activateLicense, deactivateLicense, checkLicense } from "./license-runtime";
 import { clearHistory, clearQueue, getQueue, maintain, recordNow, retryFromHistory, startFromScan } from "./queue-runtime";
 import { history } from "./history-runtime";
 import { cancelScan, getScanResult, getScanState, loadSettings, saveSettings, startScan } from "./scan-runner";
@@ -54,6 +55,8 @@ export async function handleMessage(req: Request): Promise<Response> {
       case "get-scan-result":
         return { ok: true, result: await getScanResult() };
       case "start": {
+        const denied = await licenseGate();
+        if (denied) return denied;
         const scan = await getScanResult();
         if (!scan) throw new Error("Scan a folder first.");
         const r = await startFromScan(scan, req.fileIds, await loadSettings());
@@ -115,6 +118,14 @@ export async function handleMessage(req: Request): Promise<Response> {
         return { ok: true, ...(await diagnose(req.link, req.realDownload)) };
       case "save-listing-page":
         return { ok: true, listingFile: await listingPageFile(req.link) };
+      case "get-license":
+        return { ok: true, license: await licenseInfo() };
+      case "activate-license":
+        return await activateLicense(req.key);
+      case "deactivate-license":
+        return await deactivateLicense();
+      case "check-license":
+        return await checkLicense();
       case "open-folder":
       case "open-side-panel":
         return { ok: false, error: `${req.type} is handled by the service worker listener` };

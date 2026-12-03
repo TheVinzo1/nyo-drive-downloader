@@ -4,6 +4,8 @@
 //                                            (the default) needs no OAuth client; only the optional API mode does.
 //   npm run package -- --require-client-id   stop if client_id is still the placeholder (when API mode must work)
 //   npm run package -- --keep-key            keep "key" in the packaged manifest (not recommended, see STORE-PUBLISHING.md)
+//   npm run package -- --allow-ungated       allow a build made with LICENSE_REQUIRED=false / --no-license (testers only)
+//   npm run package -- --allow-placeholder-license   allow the Polar organization/benefit IDs to still be placeholders
 //   (--allow-placeholder is still accepted; it is the default now.)
 //
 // The zip is written without any external tool (no `zip` binary needed, works on Windows) and is reproducible:
@@ -14,12 +16,15 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
+import { licenseRequired, polarIdsArePlaceholder } from "./license-flag.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = resolve(root, "dist");
 const args = new Set(process.argv.slice(2));
 const requireClientId = args.has("--require-client-id");
 const keepKey = args.has("--keep-key");
+const allowUngated = args.has("--allow-ungated");
+const allowPlaceholderLicense = args.has("--allow-placeholder-license");
 const PLACEHOLDER_CLIENT_ID = "YOUR_CLIENT_ID.apps.googleusercontent.com";
 
 const fail = (msg) => {
@@ -29,8 +34,16 @@ const fail = (msg) => {
 
 if (process.env.NYO_E2E === "1") fail("NYO_E2E=1 is set. That builds the fake-Drive test build. Unset it and run again.");
 
+// 0. A release must enforce the license, and must have real Polar IDs (docs/LICENSING.md).
+if (!licenseRequired({ argv: process.argv.slice(2) })) {
+  if (!allowUngated) fail("this would be an UNGATED build (LICENSE_REQUIRED=false or --no-license): anyone could download without a license. Unset it, or add --allow-ungated for a tester copy.");
+  console.warn("\nWARNING: packaging an UNGATED build. Do not publish or sell this zip.\n");
+} else if (polarIdsArePlaceholder() && !allowPlaceholderLicense) {
+  fail("POLAR_ORGANIZATION_ID or POLAR_BENEFIT_ID in src/lib/license-config.ts is still a placeholder, so this build's license gate would switch itself off. Put your real Polar IDs there (docs/LICENSING.md), or add --allow-placeholder-license.");
+}
+
 // 1. Production build into dist/.
-const built = spawnSync(process.execPath, [resolve(root, "scripts/build.mjs")], { stdio: "inherit", env: { ...process.env, NYO_E2E: "0" } });
+const built = spawnSync(process.execPath, [resolve(root, "scripts/build.mjs"), ...process.argv.slice(2).filter((a) => a === "--no-license")], { stdio: "inherit", env: { ...process.env, NYO_E2E: "0" } });
 if (built.status !== 0) fail("the build failed (see the messages above).");
 
 // 2. Check the manifest against the Web Store's rules that we can check offline.

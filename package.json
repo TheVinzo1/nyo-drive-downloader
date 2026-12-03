@@ -10,6 +10,7 @@
     "verify:package": "node scripts/smoke/verify-package.mjs",
     "store-assets": "node scripts/store-assets.mjs",
     "build:e2e": "node scripts/build.mjs --e2e",
+    "build:ungated": "node scripts/build.mjs --no-license",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

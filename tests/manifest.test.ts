@@ -15,6 +15,11 @@ describe("manifest", () => {
     expect(manifest.oauth2.scopes).toEqual(["https://www.googleapis.com/auth/drive.readonly"]);
   });
 
+  it("asks for api.polar.sh (license check) and nothing else new", () => {
+    expect(manifest.host_permissions).toContain("https://api.polar.sh/*");
+    expect(manifest.host_permissions.filter((h: string) => /polar/.test(h))).toEqual(["https://api.polar.sh/*"]);
+  });
+
   it("asks for notifications only to say when a batch finishes", () => {
     expect(manifest.permissions).toContain("notifications");
   });

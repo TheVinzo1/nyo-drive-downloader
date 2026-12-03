@@ -9,6 +9,7 @@ import type { DiagnosticsResult } from "../lib/diagnostics";
 import type { ConnectionMode, FileKind, QueueSnapshot, ScanResult, Settings } from "../lib/types";
 import { DEFAULT_SETTINGS } from "../lib/settings";
 import { h } from "./dom";
+import { createLicenseUi } from "./license-ui";
 import { createFiltersView, type FiltersView } from "./filters-view";
 import { historyView } from "./history-view";
 
@@ -73,6 +74,8 @@ async function call<T extends Response = Response>(req: Request): Promise<T> {
     return { ok: false, error: e instanceof Error ? e.message : String(e) } as T;
   }
 }
+
+const license = createLicenseUi((req) => call(req), () => render());
 
 // ---------------------------------------------------------------- shell
 
@@ -315,6 +318,8 @@ function renderMain(): void {
   if (m.queue) {
     nodes.push(...progressView(m.queue));
   } else {
+    const prompt = m.result ? license.prompt() : null;
+    if (prompt) nodes.push(prompt);
     nodes.push(...scanView());
   }
   if (m.notice) nodes.push(h("p", { class: "banner" }, m.notice));
@@ -670,6 +675,7 @@ function renderSettings(): void {
       row("Top download folder name", "Folder inside Chrome's download folder. Empty uses the Drive folder's name.", top),
     ),
     h("p", { class: "hint" }, "Connection, folder structure, Google Docs and the top folder name apply to the next scan. Parallel downloads apply right away."),
+    license.settingsSection(),
     diagnosticsSection(),
   );
 }
@@ -813,7 +819,7 @@ function renderFooter(): void {
         h("b", null, sizeText(sel.bytes, sel.unknown)),
         h("div", { class: "hint" }, sel.count === 0 ? "Nothing selected" : sel.unknown > 0 ? "Check you have enough free disk space" : `Needs ${formatBytes(sel.bytes)} free disk space`),
       ),
-      h("button", { class: "btn primary", disabled: sel.count === 0, onclick: () => { m.confirmStart = true; render(); } }, "Start"),
+      h("button", { class: "btn primary", disabled: sel.count === 0, onclick: () => { if (license.blocks()) license.focusPrompt(); else { m.confirmStart = true; render(); } } }, "Start"),
     ),
   );
 }
@@ -832,6 +838,7 @@ function render(): void {
 
 let lastKey = "";
 async function refresh(): Promise<void> {
+  void license.refresh();
   const r = (await call({ type: "get-state" })) as StateResponse | { ok: false; error: string };
   if (!r.ok) {
     m.notice = r.error;
