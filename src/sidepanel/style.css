@@ -133,8 +133,10 @@ h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); di
 .dl .p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dl .mini { height: 4px; background: var(--surface-2); border-radius: 2px; margin: 6px 0 4px; overflow: hidden; }
 .dl .mini i { display: block; height: 100%; background: var(--accent); }
-.dl .meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+.dl .meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
 .dl .why { color: var(--danger); font-size: 12px; margin-top: 2px; word-break: break-word; }
+.fdm-export { display: flex; flex-direction: column; gap: 8px; }
+.fdm-folder .p { margin-bottom: 4px; }
 
 /* settings */
 .settings { display: flex; flex-direction: column; gap: 4px; }

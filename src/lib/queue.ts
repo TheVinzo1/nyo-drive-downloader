@@ -1,5 +1,7 @@
 import type { RepeatedFailure } from "./fallback";
-import type { ItemStatus, QueueItem, QueueSnapshot, QueueState } from "./types";
+import { FDM_INTERCEPT_ITEM_ERROR, FDM_INTERCEPT_PAUSE, isLikelyExternalInterception } from "./fdm";
+import { MAX_PARALLEL } from "./settings";
+import type { DownloadEngine, FdmExportSummary, ItemStatus, QueueItem, QueueSnapshot, QueueState } from "./types";
 
 /** Retries after the first attempt, each with a fresh token. */
 export const MAX_RETRIES = 3;
@@ -144,6 +146,7 @@ export class DownloadQueue {
   private ticking: Promise<void> | null = null;
   private tickAgain = false;
   private finishing = new Set<number>();
+  private launchedAt = new Map<string, number>();
 
   constructor(private deps: QueueDeps) {}
 
@@ -173,7 +176,7 @@ export class DownloadQueue {
 
   enqueue(
     items: QueueItem[],
-    meta: { rootId: string; rootName: string; parallel: number; source?: QueueState["source"]; authUser?: string },
+    meta: { rootId: string; rootName: string; parallel: number; source?: QueueState["source"]; engine?: DownloadEngine; authUser?: string },
   ): void {
     this.state = {
       runState: "idle",
@@ -183,10 +186,34 @@ export class DownloadQueue {
       items: items.map((i) => ({ ...i })),
     };
     if (meta.source) this.state.source = meta.source;
+    if (meta.engine) this.state.engine = meta.engine;
     if (meta.authUser) this.state.authUser = meta.authUser;
     this.forceRefresh.clear();
+    this.launchedAt.clear();
     this.rebuildIndexes();
     void this.persist(true);
+  }
+
+  /** Record per-folder FDM export completion without marking Chrome disk history (`onItemDone`). */
+  async completeFdmExport(summary: FdmExportSummary): Promise<void> {
+    const now = this.deps.now();
+    this.state.engine = "fdm-export";
+    this.state.fdmExport = summary;
+    this.state.startedAt ??= now;
+    this.state.finishedAt = now;
+    this.state.runState = "idle";
+    delete this.state.pauseReason;
+    for (const it of this.state.items) {
+      if (it.status === "pending" || it.status === "active") {
+        it.status = "done";
+        it.note = "Exported for FDM";
+        it.bytesReceived = it.size;
+      }
+    }
+    this.byDownloadId.clear();
+    this.retryIdx = [];
+    this.activeCount = 0;
+    await this.persist(true);
   }
 
   setParallel(n: number): void {
@@ -242,6 +269,7 @@ export class DownloadQueue {
   }
 
   async retryFailed(): Promise<void> {
+    delete this.state.fdmInterceptedCount;
     this.state.items.forEach((it, i) => {
       if (it.status === "failed" || it.status === "quota") {
         it.status = "pending";
@@ -329,6 +357,7 @@ export class DownloadQueue {
     try {
       const force = this.forceRefresh.delete(item.id);
       const token = await this.deps.getToken(force, false);
+      this.launchedAt.set(item.id, this.deps.now());
       const downloadId = await this.deps.downloads.start(item, token);
       item.downloadId = downloadId;
       this.byDownloadId.set(downloadId, idx);
@@ -404,6 +433,7 @@ export class DownloadQueue {
 
   private async handleInterrupted(item: QueueItem, idx: number, code: string): Promise<void> {
     const oldId = item.downloadId;
+    const prevBytes = item.bytesReceived;
     if (oldId !== undefined) {
       this.byDownloadId.delete(oldId);
       await this.deps.downloads.discard(oldId).catch(() => {});
@@ -412,7 +442,7 @@ export class DownloadQueue {
     item.bytesReceived = 0;
 
     // The slot stays taken while the failure is classified, so the batch cannot look finished early.
-    const outcome = await this.classify(item, code);
+    const outcome = await this.classify(item, code, prevBytes);
     this.activeCount--;
     switch (outcome.kind) {
       case "retry":
@@ -431,6 +461,10 @@ export class DownloadQueue {
       case "permanent":
         item.status = "failed";
         item.error = outcome.message;
+        if (outcome.pauseReason && this.state.runState === "running") {
+          this.state.runState = "paused";
+          this.state.pauseReason = outcome.pauseReason;
+        }
         break;
       case "quota":
         item.status = "quota";
@@ -448,11 +482,25 @@ export class DownloadQueue {
     await this.persist(false);
   }
 
-  private async classify(item: QueueItem, code: string): Promise<Outcome> {
+  private async classify(item: QueueItem, code: string, prevBytes: number): Promise<Outcome & { pauseReason?: string }> {
     if (code.startsWith("NYO_")) return classifyPageCode(code);
     const text = describeError(code);
     if (code === "FILE_NO_SPACE") return { kind: "disk", message: "Disk is full. Free up space, then press Resume." };
-    if (code === "USER_CANCELED" || code.startsWith("FILE_") || code === "SERVER_BAD_CONTENT") {
+    if (code === "USER_CANCELED") {
+      const started = this.launchedAt.get(item.id);
+      const elapsedMs = started !== undefined ? Math.max(0, this.deps.now() - started) : 0;
+      const nextCount = (this.state.fdmInterceptedCount ?? 0) + 1;
+      if (isLikelyExternalInterception({ elapsedMs, bytesReceived: prevBytes, externalCancelCount: nextCount })) {
+        this.state.fdmInterceptedCount = nextCount;
+        return {
+          kind: "permanent",
+          message: FDM_INTERCEPT_ITEM_ERROR,
+          ...(nextCount >= 2 ? { pauseReason: FDM_INTERCEPT_PAUSE } : {}),
+        };
+      }
+      return { kind: "permanent", message: text };
+    }
+    if (code.startsWith("FILE_") || code === "SERVER_BAD_CONTENT") {
       return { kind: "permanent", message: text };
     }
     if (code === "SERVER_FORBIDDEN") {
@@ -638,7 +686,10 @@ export class DownloadQueue {
     const repeatedFailure = this.state.source === "cookie" ? this.repeatedFailure() : undefined;
     return {
       ...(repeatedFailure ? { repeatedFailure } : {}),
+      ...(this.state.fdmInterceptedCount ? { fdmInterceptedCount: this.state.fdmInterceptedCount } : {}),
+      ...(this.state.fdmExport ? { fdmExport: this.state.fdmExport } : {}),
       source: this.state.source ?? "api",
+      engine: this.state.engine ?? "chrome",
       percent,
       unknownSizes,
       runState: this.state.runState,
@@ -678,5 +729,5 @@ function emptyState(): QueueState {
 
 function clampParallel(n: number): number {
   const v = Math.round(Number(n));
-  return Number.isFinite(v) ? Math.min(8, Math.max(1, v)) : 3;
+  return Number.isFinite(v) ? Math.min(MAX_PARALLEL, Math.max(1, v)) : 3;
 }

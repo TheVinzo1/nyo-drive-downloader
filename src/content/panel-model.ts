@@ -1,4 +1,5 @@
 import { repeatedFailureText, truncationText, type SuspectFolder } from "../lib/fallback";
+import { FDM_INTERCEPT_HINT } from "../lib/fdm";
 import { formatBytes, formatEta, formatSpeed, percent } from "../lib/format";
 import type { ScanStateInfo } from "../lib/messages";
 import type { FileKind, QueueSnapshot, ScanFile } from "../lib/types";
@@ -100,9 +101,9 @@ export interface PanelInput {
   selection: { count: number; bytes: number; unknown?: number };
 }
 
-/** A non-silent suggestion to look closer (diagnostics) or switch to API mode. */
+/** A non-silent suggestion to look closer (diagnostics), switch to API mode, or fix FDM interception. */
 export interface PanelFallback {
-  kind: "scan-error" | "sign-in" | "repeated" | "truncated";
+  kind: "scan-error" | "sign-in" | "repeated" | "truncated" | "fdm-intercept";
   text: string;
   /** Whether running diagnostics can tell more. */
   diagnose: boolean;
@@ -188,7 +189,9 @@ export function derivePanelView(input: PanelInput): PanelView {
     view.bytesDone = snap.bytesDone;
     view.bytesTotal = snap.bytesTotal;
     view.unknownSizes = snap.unknownSizes ?? 0;
-    if (snap.source === "cookie" && snap.runState === "paused" && /sign in/i.test(snap.pauseReason ?? "")) {
+    if (snap.fdmInterceptedCount && snap.fdmInterceptedCount > 0) {
+      view.fallback = { kind: "fdm-intercept", text: snap.pauseReason || FDM_INTERCEPT_HINT, diagnose: false };
+    } else if (snap.source === "cookie" && snap.runState === "paused" && /sign in/i.test(snap.pauseReason ?? "")) {
       view.fallback = { kind: "sign-in", text: "Google asked to sign in. Sign in to Drive and press Resume, or check what fails.", diagnose: true };
     } else if (snap.repeatedFailure) {
       view.fallback = { kind: "repeated", text: repeatedFailureText(snap.repeatedFailure), diagnose: true };
@@ -234,6 +237,10 @@ export function derivePanelView(input: PanelInput): PanelView {
     fromQueue(q);
     view.canRetry = q.counts.failed + q.counts.quota > 0;
     set(q.counts.cancelled > 0 ? "stopped" : "finished");
+    if (q.engine === "fdm-export" && q.fdmExport) {
+      const nFolders = q.fdmExport.folders.length;
+      view.detail = `${nFolders} ${nFolders === 1 ? "folder" : "folders"} exported for FDM`;
+    }
     return view;
   }
 

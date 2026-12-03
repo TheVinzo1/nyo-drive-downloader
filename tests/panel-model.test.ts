@@ -39,6 +39,7 @@ const FILES = [
 const snapshot = (over: Partial<QueueSnapshot> = {}): QueueSnapshot => ({
   runState: "running",
   source: "api",
+  engine: "chrome",
   percent: 40,
   unknownSizes: 0,
   rootName: "Trip",
@@ -332,5 +333,48 @@ describe("cookie mode in the floating panel", () => {
     expect(v.fallback).toMatchObject({ kind: "truncated", diagnose: false });
     expect(v.fallback!.text).toMatch(/exactly 100 items in "Big"/);
     expect(v.unknownSizes).toBe(2);
+  });
+});
+
+describe("FDM interception and export in the floating panel", () => {
+  it("shows FDM interception advice instead of API mode suggestion when FDM cancels downloads", () => {
+    const v = derivePanelView({
+      ...base,
+      queue: snapshot({
+        source: "cookie",
+        runState: "paused",
+        fdmInterceptedCount: 2,
+        pauseReason: "Downloads were cancelled in Chrome right after starting — FDM may be intercepting them.",
+      }),
+    });
+    expect(v.status).toBe("paused");
+    expect(v.fallback).toMatchObject({ kind: "fdm-intercept", diagnose: false });
+    expect(v.fallback!.text).toMatch(/FDM/);
+  });
+
+  it("shows folder count detail when an FDM export finishes", () => {
+    const v = derivePanelView({
+      ...base,
+      scan: { status: "done", rootName: "Trip", scannedAt: 1 },
+      result: { rootId: "FOLDER1234567", rootName: "Trip" },
+      selection: { count: 2, bytes: 100 },
+      queue: snapshot({
+        engine: "fdm-export",
+        runState: "idle",
+        rootName: "Trip",
+        counts: { pending: 0, active: 0, done: 2, failed: 0, quota: 0, skipped: 0, cancelled: 0 },
+        total: 2,
+        percent: 100,
+        fdmExport: {
+          readmePath: "Trip/_fdm_folders.txt",
+          folders: [
+            { folder: "Trip", listPath: "Trip/_fdm_urls.txt", fileCount: 1, urls: ["u1"], names: ["a"] },
+            { folder: "Trip/Sub", listPath: "Trip/Sub/_fdm_urls.txt", fileCount: 1, urls: ["u2"], names: ["b"] },
+          ],
+        },
+      }),
+    });
+    expect(v.status).toBe("finished");
+    expect(v.detail).toBe("2 folders exported for FDM");
   });
 });

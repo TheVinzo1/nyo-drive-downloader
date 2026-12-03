@@ -92,13 +92,13 @@ describe("DownloadQueue basics", () => {
     expect(t.done).toEqual(["a", "b", "c", "d", "e"]);
   });
 
-  it("respects a parallel setting of 1 and clamps to 1..8", async () => {
+  it("respects a parallel setting of 1 and clamps to 1..16", async () => {
     const t = setup();
     t.q.enqueue(["a", "b", "c"].map((id) => item(id)), { ...meta, parallel: 1 });
     await t.q.start();
     expect(t.started).toHaveLength(1);
     t.q.setParallel(99);
-    expect(t.q.getState().parallel).toBe(8);
+    expect(t.q.getState().parallel).toBe(16);
     t.q.setParallel(0);
     expect(t.q.getState().parallel).toBe(1);
   });
@@ -277,6 +277,49 @@ describe("retry", () => {
     await t.fail("a", "USER_CANCELED");
     expect(status(t.q, "a")).toBe("failed");
     expect(t.started).toHaveLength(1);
+  });
+
+  it("detects burst USER_CANCELED (FDM interception), pauses remaining files, and avoids double downloads", async () => {
+    const t = setup();
+    t.q.enqueue(["a", "b", "c", "d"].map((id) => item(id)), { ...meta, parallel: 1 });
+    await t.q.start();
+    await t.fail("a", "USER_CANCELED");
+    expect(t.q.snapshot().fdmInterceptedCount).toBe(1);
+    expect(t.q.snapshot().runState).toBe("running");
+
+    await t.fail("b", "USER_CANCELED");
+    const snap = t.q.snapshot();
+    expect(snap.fdmInterceptedCount).toBe(2);
+    expect(snap.runState).toBe("paused");
+    expect(snap.pauseReason).toMatch(/Free Download Manager|FDM/i);
+    expect(snap.pauseReason).toMatch(/drive\.usercontent\.google\.com/);
+    expect(status(t.q, "a")).toBe("failed");
+    expect(status(t.q, "b")).toBe("failed");
+    expect(status(t.q, "c")).toBe("pending");
+    expect(status(t.q, "d")).toBe("pending");
+    expect(t.started.map((s) => s.itemId)).toEqual(["a", "b"]);
+    expect(t.done).toEqual([]);
+  });
+
+  it("completes an FDM export batch consistently without marking doneIds", async () => {
+    const t = setup();
+    t.q.enqueue(
+      [item("a"), item("b", 5, { status: "skipped", note: "Already downloaded" })],
+      { ...meta, engine: "fdm-export" },
+    );
+    await t.q.completeFdmExport({
+      readmePath: "Root/_fdm_folders.txt",
+      folders: [{ folder: "Root", listPath: "Root/_fdm_urls.txt", fileCount: 1, urls: ["https://example.com/a"], names: ["a.bin"] }],
+    });
+    const snap = t.q.snapshot();
+    expect(snap.engine).toBe("fdm-export");
+    expect(snap.runState).toBe("idle");
+    expect(snap.counts.done).toBe(1);
+    expect(snap.counts.skipped).toBe(1);
+    expect(snap.percent).toBe(100);
+    expect(snap.fdmExport?.folders).toHaveLength(1);
+    expect(t.done).toEqual([]);
+    expect(t.started).toEqual([]);
   });
 });
 

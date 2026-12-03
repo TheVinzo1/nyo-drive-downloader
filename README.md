@@ -22,9 +22,25 @@ npm test
 npm run build      # writes the extension to dist/
 ```
 
-Smoke tests in a real Chromium (see TESTING-STAGES.md): `node scripts/smoke/cookie-mode.mjs` and
-`node scripts/smoke/cookie-panel.mjs` after `npm run build`; the API-mode stages run against `dist-e2e/`.
+Smoke tests in a real Chromium (see TESTING-STAGES.md): `node scripts/smoke/cookie-mode.mjs`,
+`node scripts/smoke/cookie-panel.mjs`, and `node scripts/smoke/fdm-mode.mjs` after `npm run build`; the API-mode
+stages run against `dist-e2e/`.
 
 No access token or cookie is ever logged or stored by the extension. Cookie mode never reads cookies itself
 (no `cookies` permission); Chrome attaches them to Google requests as it does for a Drive tab. Everything runs
 locally in the browser; there is no server.
+
+## Using alongside Free Download Manager (FDM 6)
+
+FDM 6 does not support setting a different target subfolder per URL from a browser extension, CLI flag, `fdm://`
+link, or single batch import. To keep your Drive folder structure intact:
+
+- **Default (`Chrome` engine, recommended):** Preserves full subfolder structure, Cookie/API authentication, and
+  resume/history tracking. You can raise **Parallel downloads** (`1–16`, default `3`) in Settings for faster
+  multi-file batches. If FDM's Chrome extension intercepts and cancels Chrome downloads, NyoDriveDown detects the
+  burst cancellation, pauses the queue to avoid double downloads or flattened folders, and reminds you to exclude
+  `drive.usercontent.google.com`, `googleapis.com`, and `docs.google.com` in FDM's browser integration settings.
+- **Optional (`FDM (per-folder link export)` engine in Settings):** Creates each matching local subfolder with a
+  `_fdm_urls.txt` file inside (plus `_fdm_folders.txt` at the root) and shows one-click **Copy URLs** buttons per
+  folder so you can paste each folder's links into FDM (**Menu → Paste links from clipboard**) into its matching
+  subfolder. See [SETUP.md](SETUP.md#using-nyodrivedown-with-free-download-manager-fdm-6) for step-by-step setup.

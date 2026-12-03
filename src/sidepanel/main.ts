@@ -4,8 +4,9 @@ import { PENDING_DIAGNOSE_KEY, send, type Request, type Response, type ScanState
 import { repeatedFailureText, SWITCHED_TO_API, truncationText } from "../lib/fallback";
 import { buildTree, filterFileIds, folderState, selectionStats, summarize, type FilterMode, type TreeNode } from "../lib/tree";
 import type { DiagnosticsResult } from "../lib/diagnostics";
-import type { ConnectionMode, FileKind, QueueSnapshot, ScanResult, Settings } from "../lib/types";
-import { DEFAULT_SETTINGS } from "../lib/settings";
+import { FDM_INTERCEPT_HINT, FDM_SKIP_DOMAINS } from "../lib/fdm";
+import type { ConnectionMode, DownloadEngine, FileKind, QueueSnapshot, ScanResult, Settings } from "../lib/types";
+import { DEFAULT_SETTINGS, MAX_PARALLEL } from "../lib/settings";
 import { h } from "./dom";
 
 const app = document.getElementById("app") as HTMLElement;
@@ -36,6 +37,7 @@ interface Model {
   confirmStart: boolean;
   confirmCancel: boolean;
   notice: string;
+  copiedFdmFolder: string;
   diag: { link: string; realDownload: boolean; running: boolean; result: DiagnosticsResult | null; report: string; copied: boolean; saving: boolean; saved: string };
 }
 
@@ -57,6 +59,7 @@ const m: Model = {
   confirmStart: false,
   confirmCancel: false,
   notice: "",
+  copiedFdmFolder: "",
   diag: { link: "", realDownload: false, running: false, result: null, report: "", copied: false, saving: false, saved: "" },
 };
 
@@ -314,6 +317,9 @@ function scanView(): Node[] {
             ? "Cookie mode: uses the Google account you are signed in to in Chrome. No setup needed."
             : "API mode: uses your own Google Cloud OAuth client (see SETUP.md).",
         ),
+        m.settings.engine === "fdm-export"
+          ? h("p", { class: "hint" }, "Download engine: FDM (per-folder link export) — creates matching subfolders with _fdm_urls.txt lists.")
+          : null,
       ),
     );
   }
@@ -511,9 +517,29 @@ function progressView(q: QueueSnapshot): Node[] {
 
   if (q.pauseReason) {
     out.push(h("p", { class: "banner bad", role: "alert" }, q.pauseReason));
-    if (q.source === "cookie" && /sign in/i.test(q.pauseReason)) out.push(fallbackActions("cookie"));
+    if (q.fdmInterceptedCount) {
+      out.push(
+        h(
+          "div",
+          { class: "actions-row" },
+          h("button", { class: "btn small", onclick: () => { m.view = "settings"; render(); } }, "Open Settings"),
+        ),
+      );
+    } else if (q.source === "cookie" && /sign in/i.test(q.pauseReason)) {
+      out.push(fallbackActions("cookie"));
+    }
   }
-  if (q.repeatedFailure && !q.pauseReason) {
+  if (q.fdmInterceptedCount && !q.pauseReason) {
+    out.push(h("p", { class: "banner bad", role: "alert" }, FDM_INTERCEPT_HINT));
+    out.push(
+      h(
+        "div",
+        { class: "actions-row" },
+        h("button", { class: "btn small", onclick: () => { m.view = "settings"; render(); } }, "Open Settings"),
+      ),
+    );
+  }
+  if (q.repeatedFailure && !q.pauseReason && !q.fdmInterceptedCount) {
     out.push(h("p", { class: "banner bad", role: "alert", "data-fallback": "repeated" }, repeatedFailureText(q.repeatedFailure)));
     out.push(fallbackActions("cookie"));
   }
@@ -521,11 +547,26 @@ function progressView(q: QueueSnapshot): Node[] {
     out.push(h("p", { class: "banner" }, `${plural(q.counts.quota, "file")} hit Google's download quota for now. Wait a while (often up to 24 hours), then press Retry failed.`));
   }
 
+  const isFdmExport = q.engine === "fdm-export";
+  if (isFdmExport && q.fdmExport?.warning) {
+    out.push(h("p", { class: "banner" }, q.fdmExport.warning));
+  }
+
   out.push(
     h(
       "section",
       { class: "progress" },
-      h("div", { class: "sub muted" }, finished ? `Finished: ${q.rootName}` : q.runState === "paused" ? `Paused: ${q.rootName}` : `Downloading: ${q.rootName}`),
+      h(
+        "div",
+        { class: "sub muted" },
+        isFdmExport
+          ? `FDM folder export ready: ${q.rootName}`
+          : finished
+            ? `Finished: ${q.rootName}`
+            : q.runState === "paused"
+              ? `Paused: ${q.rootName}`
+              : `Downloading: ${q.rootName}`,
+      ),
       h("div", { class: "pct num" }, `${pct.toFixed(pct >= 100 || pct === 0 ? 0 : 1)}`, h("small", null, "%")),
       h("div", { class: `meter ${q.runState === "paused" ? "paused" : ""}`, role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(pct)), "aria-label": "Overall progress" }, h("i", { style: `width:${pct}%` })),
       h(
@@ -580,6 +621,49 @@ function progressView(q: QueueSnapshot): Node[] {
     );
   }
 
+  if (q.fdmExport && q.fdmExport.folders.length > 0) {
+    out.push(
+      h(
+        "section",
+        { class: "fdm-export" },
+        h("h3", null, `Per-folder FDM lists (${plural(q.fdmExport.folders.length, "folder")})`),
+        h(
+          "p",
+          { class: "hint" },
+          `Saved ${q.fdmExport.readmePath} and _fdm_urls.txt inside each matching folder. In FDM, open Menu (☰) → Paste links from clipboard and pick the matching subfolder.`,
+        ),
+        h(
+          "div",
+          { class: "files" },
+          ...q.fdmExport.folders.map((f) =>
+            h(
+              "div",
+              { class: "dl fdm-folder" },
+              h("div", { class: "p", title: f.folder }, f.folder),
+              h(
+                "div",
+                { class: "meta num" },
+                h("span", null, `${plural(f.fileCount, "file")} · ${f.listPath}`),
+                h(
+                  "button",
+                  {
+                    class: "btn small",
+                    onclick: async () => {
+                      await navigator.clipboard.writeText(f.urls.join("\n"));
+                      m.copiedFdmFolder = f.folder;
+                      render();
+                    },
+                  },
+                  m.copiedFdmFolder === f.folder ? "Copied" : "Copy URLs",
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   if (q.failed.length > 0) {
     out.push(
       h(
@@ -602,12 +686,21 @@ function renderSettings(): void {
   const toggle = (value: boolean, label: string, onChange: (v: boolean) => void) =>
     h("label", { class: "switch" }, h("input", { type: "checkbox", role: "switch", checked: value, "aria-label": label, onchange: (e: Event) => onChange((e.target as HTMLInputElement).checked) }), h("span"));
 
-  const parallel = h("input", { class: "input narrow num", type: "number", min: "1", max: "8", value: String(s.parallel), "aria-label": "Parallel downloads" }) as HTMLInputElement;
+  const parallel = h("input", { class: "input narrow num", type: "number", min: "1", max: String(MAX_PARALLEL), value: String(s.parallel), "aria-label": "Parallel downloads" }) as HTMLInputElement;
   parallel.addEventListener("change", () => {
-    const v = Math.min(8, Math.max(1, Math.round(Number(parallel.value) || 3)));
+    const v = Math.min(MAX_PARALLEL, Math.max(1, Math.round(Number(parallel.value) || 3)));
     parallel.value = String(v);
     void saveSettings({ parallel: v });
   });
+  const engine = h(
+    "select",
+    {
+      "aria-label": "Download engine",
+      onchange: (e: Event) => void saveSettings({ engine: (e.target as HTMLSelectElement).value as DownloadEngine }).then(render),
+    },
+    h("option", { value: "chrome", selected: s.engine === "chrome" }, "Chrome (default, keeps folders)"),
+    h("option", { value: "fdm-export", selected: s.engine === "fdm-export" }, "FDM (per-folder link export)"),
+  );
   const docs = h(
     "select",
     { "aria-label": "Google Docs handling", onchange: (e: Event) => void saveSettings({ docsMode: (e.target as HTMLSelectElement).value as Settings["docsMode"] }) },
@@ -636,7 +729,14 @@ function renderSettings(): void {
           : 'Uses your own Google Cloud OAuth client. Needs the one-time setup in SETUP.md ("Optional backup mode").',
         mode,
       ),
-      row("Parallel downloads", "How many files download at the same time (1 to 8).", parallel),
+      row(
+        "Download engine",
+        s.engine === "chrome"
+          ? `Uses Chrome's downloader and keeps full folder structure. If FDM's extension intercepts downloads, add ${FDM_SKIP_DOMAINS.join(", ")} to FDM's skip list.`
+          : "FDM 6 cannot keep nested Drive folders automatically. This exports one _fdm_urls.txt per subfolder (and creates the folders) so you can import folder by folder into FDM.",
+        engine,
+      ),
+      row("Parallel downloads", `Files downloaded at once in Chrome (1 to ${MAX_PARALLEL}, default 3). Raising to 6–12 speeds up multi-file folders; above 8 may hit Drive rate limits.`, parallel),
       row("Keep folder structure", "Off puts every file straight into the top folder.", toggle(s.keepStructure, "Keep folder structure", (v) => void saveSettings({ keepStructure: v }))),
       row("Google Docs, Sheets and Slides", "They have no file to download. In API mode exports are limited to 10 MB each.", docs),
       row("Skip already downloaded", "Skip files that are already on disk with the same name (and size, when Drive tells the size).", toggle(s.skipDownloaded, "Skip already downloaded files", (v) => void saveSettings({ skipDownloaded: v }))),
@@ -758,6 +858,7 @@ function renderFooter(): void {
 
   const sel = selectionStats(m.result.files, m.selected);
   if (m.confirmStart) {
+    const isFdm = m.settings.engine === "fdm-export";
     footer.append(
       h(
         "div",
@@ -765,11 +866,13 @@ function renderFooter(): void {
         h(
           "p",
           null,
-          sel.unknown > 0
-            ? `Download ${sel.count.toLocaleString()} files? ${plural(sel.unknown, "file")} have no known size yet (cookie mode), so check that the drive Chrome saves to has enough free space${sel.bytes > 0 ? ` (at least ${formatBytes(sel.bytes)})` : ""}.`
-            : `Download ${sel.count.toLocaleString()} files (${formatBytes(sel.bytes)})? Make sure the drive Chrome saves to has at least ${formatBytes(sel.bytes)} free.`,
+          isFdm
+            ? `Export per-folder FDM URL lists for ${sel.count.toLocaleString()} files? Chrome will create each matching subfolder with a _fdm_urls.txt list inside.`
+            : sel.unknown > 0
+              ? `Download ${sel.count.toLocaleString()} files? ${plural(sel.unknown, "file")} have no known size yet (cookie mode), so check that the drive Chrome saves to has enough free space${sel.bytes > 0 ? ` (at least ${formatBytes(sel.bytes)})` : ""}.`
+              : `Download ${sel.count.toLocaleString()} files (${formatBytes(sel.bytes)})? Make sure the drive Chrome saves to has at least ${formatBytes(sel.bytes)} free.`,
         ),
-        h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => void doStart() }, "Start download"), h("button", { class: "btn", onclick: () => { m.confirmStart = false; render(); } }, "Back")),
+        h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => void doStart() }, isFdm ? "Export for FDM" : "Start download"), h("button", { class: "btn", onclick: () => { m.confirmStart = false; render(); } }, "Back")),
       ),
     );
     return;
