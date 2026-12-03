@@ -47,7 +47,7 @@ export interface StateResponse {
 
 export type Response =
   | StateResponse
-  | { ok: true; result?: ScanResult | null; link?: string | null; csv?: string; queued?: number; skipped?: number; statuses?: Record<string, ItemStatus> }
+  | { ok: true; result?: ScanResult | null; link?: string | null; csv?: string; queued?: number; skipped?: number; statuses?: Record<string, ItemStatus>; sizes?: Record<string, number> }
   | { ok: true; diagnostics: DiagnosticsResult; report: string }
   | { ok: true; listingFile: { filename: string; text: string } }
   | { ok: false; error: string };

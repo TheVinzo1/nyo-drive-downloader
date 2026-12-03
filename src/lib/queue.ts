@@ -131,6 +131,17 @@ export function urlMentionsFile(url: string | undefined, id: string): boolean {
   return new RegExp(`(?:[?&]id=|/files/|/d/)${esc}(?:[&/?#]|$)`).test(url);
 }
 
+/**
+ * A failed attempt may have been a web page (Drive's virus-scan warning is about 2.6 KB) whose size
+ * Chrome reported. Forget it, so the next attempt learns the real file's size.
+ */
+function forgetDownloadSize(item: QueueItem): void {
+  if (!item.sizeFromDownload) return;
+  item.size = 0;
+  item.sizeUnknown = true;
+  delete item.sizeFromDownload;
+}
+
 export class DownloadQueue {
   private state: QueueState = emptyState();
   private byDownloadId = new Map<number, number>();
@@ -249,6 +260,7 @@ export class DownloadQueue {
         delete it.error;
         delete it.notBefore;
         it.bytesReceived = 0;
+        forgetDownloadSize(it);
         this.retryIdx.push(i);
       }
     });
@@ -377,9 +389,11 @@ export class DownloadQueue {
       }
       if (check?.bytes !== undefined && check.bytes >= 0) {
         item.bytesReceived = check.bytes;
-        if (item.sizeUnknown) {
+        // The file on disk is the truth for a size Chrome reported during the download.
+        if (item.sizeUnknown || item.sizeFromDownload) {
           item.size = check.bytes;
           delete item.sizeUnknown;
+          item.sizeFromDownload = true;
         }
       }
       this.markDone(item, downloadId);
@@ -395,6 +409,7 @@ export class DownloadQueue {
     if (item.sizeUnknown && item.bytesReceived > 0) {
       item.size = item.bytesReceived;
       delete item.sizeUnknown;
+      item.sizeFromDownload = true;
     }
     item.bytesReceived = item.size || item.bytesReceived;
     delete item.error;
@@ -410,6 +425,7 @@ export class DownloadQueue {
     }
     delete item.downloadId;
     item.bytesReceived = 0;
+    forgetDownloadSize(item);
 
     // The slot stays taken while the failure is classified, so the batch cannot look finished early.
     const outcome = await this.classify(item, code);
@@ -521,6 +537,7 @@ export class DownloadQueue {
       if (item.sizeUnknown && u.totalBytes !== undefined && u.totalBytes > 0) {
         item.size = u.totalBytes;
         delete item.sizeUnknown;
+        item.sizeFromDownload = true;
       }
     }
     this.recordSample();

@@ -387,6 +387,35 @@ describe("cookie mode: unknown sizes", () => {
     expect(t.q.snapshot().percent).toBeCloseTo(25, 5);
   });
 
+  it("forgets the size of a web page Chrome got first, and keeps the real file's size (real Drive, Dec 2026)", async () => {
+    // First attempt: Drive's 2,606-byte virus-scan page. Second attempt: the 274 MB video.
+    let attempt = 0;
+    const t = setup({ check: async () => (++attempt === 1 ? { error: "NYO_VIRUS_SCAN" } : { bytes: 274_013_746 }) });
+    t.q.enqueue([unknown("a")], meta);
+    await t.q.start();
+    t.q.syncProgress([{ id: t.idOf("a"), bytesReceived: 2606, totalBytes: 2606 }]);
+    await t.complete("a");
+    const a = t.q.getState().items[0]!;
+    expect(a).toMatchObject({ status: "pending", size: 0, sizeUnknown: true });
+    t.advance(60_000);
+    await t.q.tick();
+    t.q.syncProgress([{ id: t.idOf("a"), bytesReceived: 1000, totalBytes: 0 }]);
+    await t.complete("a");
+    expect(t.q.getState().items[0]).toMatchObject({ status: "done", size: 274_013_746 });
+    expect(t.q.snapshot().bytesTotal).toBe(274_013_746);
+  });
+
+  it("Retry failed also forgets a size learned from the failed attempt", async () => {
+    const t = setup({ probe: async () => null });
+    t.q.enqueue([unknown("a")], meta);
+    await t.q.start();
+    t.q.syncProgress([{ id: t.idOf("a"), bytesReceived: 2606, totalBytes: 2606 }]);
+    await t.fail("a", "USER_CANCELED");
+    expect(status(t.q, "a")).toBe("failed");
+    await t.q.retryFailed();
+    expect(t.q.getState().items[0]).toMatchObject({ size: 0, sizeUnknown: true });
+  });
+
   it("records the final size reported by the completion check", async () => {
     const t = setup({ check: async () => ({ bytes: 777 }) });
     t.q.enqueue([unknown("a")], meta);
