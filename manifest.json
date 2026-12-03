@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "NyoDriveDown",
+  "name": "Nyo Drive Assistant",
   "version": "0.2.0",
   "description": "Download a whole Google Drive folder file by file. No zips, folder structure kept.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAscT0umHiMxF4EKQuhoXShXsgqvBclzEPsczaRfSQwAszJ6wqxMkkdXUbNlynkbpsWH/C1RxkamlxYP/ucKGEN7Hf+vZxgBeWTVxSs1fZsb5cYfzRTiPgf5V9x6PJyzvVfsDfV6L/8WIw3U7UsVCx14H2YyI4TIoj0KBIydMCy9vTDK98L+BAtKgodqEa361/nJiiVxYKH5EtslosRVUZrm4CBoWeWaB07zqf3RAYBdYDwsibhi4g6aG6Jf5R0nA+7eFQXaTDhZe19Ol/3Czw5yX29Qc48fcCjkXzwgiSkqpjayc6gEAhkIDLnaU2E4PQQLwp4nWmXwm7KoM5x/lxSQIDAQAB",
@@ -11,7 +11,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "NyoDriveDown",
+    "default_title": "Nyo Drive Assistant",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png"

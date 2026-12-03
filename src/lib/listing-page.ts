@@ -60,7 +60,7 @@ export function sanitizeListingPage(html: string): string {
     html
       .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi, (_all, open: string, body: string, close: string) => {
         const marks = SCRIPT_MARKERS.filter((m) => body.includes(m));
-        return `${open}/* NyoDriveDown: script removed, ${body.length} characters${marks.length ? `, mentions ${marks.join(", ")}` : ""} */${close}`;
+        return `${open}/* Nyo Drive Assistant: script removed, ${body.length} characters${marks.length ? `, mentions ${marks.join(", ")}` : ""} */${close}`;
       })
       .replace(/\bnonce="[^"]*"/gi, 'nonce=""')
       .replace(/(<meta\b[^>]*name="[^"]*(?:token|csrf|xsrf)[^"]*"[^>]*content=")[^"]*"/gi, '$1[removed]"')
@@ -77,7 +77,7 @@ export function sanitizeListingPage(html: string): string {
 export function buildListingPageFile(pages: ListingPage[], env: { version: string; savedAt: number }): { filename: string; text: string } {
   const stamp = new Date(env.savedAt).toISOString().slice(0, 19).replace(/:/g, "-");
   const header = [
-    `<!-- Saved by NyoDriveDown ${env.version} on ${new Date(env.savedAt).toISOString()} to troubleshoot cookie mode.`,
+    `<!-- Saved by Nyo Drive Assistant ${env.version} on ${new Date(env.savedAt).toISOString()} to troubleshoot cookie mode.`,
     "     This file CONTAINS THE NAMES OF FILES AND FOLDERS in the Drive folder that was opened.",
     "     Cookies are never part of a page. E-mail addresses, tokens, keys, hidden form values,",
     "     long opaque values and script contents were removed before saving.",
@@ -85,7 +85,7 @@ export function buildListingPageFile(pages: ListingPage[], env: { version: strin
   ].join("\n");
   const sections = pages.map((p, i) =>
     [
-      `<!-- ===== NyoDriveDown listing page ${i + 1} of ${pages.length} =====`,
+      `<!-- ===== Nyo Drive Assistant listing page ${i + 1} of ${pages.length} =====`,
       `     Requested: ${p.requestUrl.replace(EMAIL, "[e-mail removed]")}`,
       `     Final address: ${(p.finalUrl || p.requestUrl).replace(EMAIL, "[e-mail removed]")}`,
       `     HTTP ${p.status}, ${p.contentType || "no content type"}, ${p.html.length} characters before cleaning`,
@@ -93,5 +93,5 @@ export function buildListingPageFile(pages: ListingPage[], env: { version: strin
       sanitizeListingPage(p.html),
     ].join("\n"),
   );
-  return { filename: `nyodrivedown-listing-page-${stamp}.html`, text: `${header}\n${sections.join("\n\n")}\n` };
+  return { filename: `nyo-drive-assistant-listing-page-${stamp}.html`, text: `${header}\n${sections.join("\n\n")}\n` };
 }

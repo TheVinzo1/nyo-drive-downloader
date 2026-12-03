@@ -27,7 +27,7 @@ button, input, select { font: inherit; color: inherit; }
 /* header */
 .top { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .top .mark { width: 22px; height: 22px; flex: none; }
-.top h1 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: 0.01em; flex: 1; }
+.top h1 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: 0.01em; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .link-btn { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 4px 6px; border-radius: 4px; }
 .link-btn:hover { color: var(--text); background: var(--surface-2); }
 

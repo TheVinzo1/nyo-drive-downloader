@@ -60,7 +60,7 @@ export async function scanLink(link: string): Promise<ScanResult> {
     settings.mode === "api"
       ? createInteractiveClient()
       : new CookieDriveReader({ fetch: (input, init) => fetch(input, init), authUser: parsed.authUser });
-  console.info(`[NyoDriveDown] scanning in ${settings.mode} mode${parsed.authUser ? ` (account ${parsed.authUser})` : ""}`);
+  console.info(`[Nyo Drive Assistant] scanning in ${settings.mode} mode${parsed.authUser ? ` (account ${parsed.authUser})` : ""}`);
   try {
     const result = await scanFolder(reader, parsed, settings, {
       signal: abort.signal,
@@ -77,21 +77,21 @@ export async function scanLink(link: string): Promise<ScanResult> {
     if (reader instanceof CookieDriveReader && reader.capLikeFolders.length) {
       result.suspectTruncated = reader.capLikeFolders;
       console.warn(
-        `[NyoDriveDown] cookie mode: ${reader.capLikeFolders.length} folder(s) listed a cap-like number of entries ` +
+        `[Nyo Drive Assistant] cookie mode: ${reader.capLikeFolders.length} folder(s) listed a cap-like number of entries ` +
           `(${reader.capLikeFolders.map((f) => f.count).join(", ")}); Drive may have cut the list off. Suggesting API mode.`,
       );
     }
     await chrome.storage.local.set({ [SCAN_KEY]: result });
     await setState({ status: "done", rootName: result.root.name, scannedAt: result.scannedAt, progress: state.progress });
     console.info(
-      `[NyoDriveDown] scan done: "${result.root.name}" - ${result.files.length} files, ${result.folderCount} folders, ` +
+      `[Nyo Drive Assistant] scan done: "${result.root.name}" - ${result.files.length} files, ${result.folderCount} folders, ` +
         `${result.blocked.length} blocked, ${result.skipped.length} skipped, ${result.duplicates.length} renamed duplicates`,
     );
     return result;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     await setState({ status: "error", error: msg, mode: settings.mode });
-    console.warn(`[NyoDriveDown] ${settings.mode} mode scan failed (${e instanceof Error ? e.name : "error"}): ${msg}`);
+    console.warn(`[Nyo Drive Assistant] ${settings.mode} mode scan failed (${e instanceof Error ? e.name : "error"}): ${msg}`);
     throw e;
   }
 }

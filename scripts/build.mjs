@@ -71,4 +71,4 @@ cpSync(resolve(root, "public/icons"), resolve(dist, "icons"), { recursive: true 
 
 const manifest = JSON.parse(readFileSync(resolve(root, "manifest.json"), "utf8"));
 writeFileSync(resolve(dist, "manifest.json"), JSON.stringify(manifest, null, 2));
-console.log(`Built NyoDriveDown into ${e2e ? "dist-e2e" : "dist"}/ (${gated ? "license required" : "UNGATED: no license needed, for testing only"})`);
+console.log(`Built Nyo Drive Assistant into ${e2e ? "dist-e2e" : "dist"}/ (${gated ? "license required" : "UNGATED: no license needed, for testing only"})`);

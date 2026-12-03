@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <title>NyoDriveDown</title>
+  <title>Nyo Drive Assistant</title>
   <rect width="128" height="128" rx="28" fill="#14171c"/>
   <path d="M32 78v18a6 6 0 0 0 6 6h52a6 6 0 0 0 6-6V78" fill="none" stroke="#e9ecef" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M64 24v50" fill="none" stroke="#c5f246" stroke-width="11" stroke-linecap="round"/>

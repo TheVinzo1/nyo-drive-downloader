@@ -101,7 +101,7 @@ export function createLicenseUi(call: Call, rerender: () => void) {
     return h(
       "section",
       { class: "license-card", "aria-labelledby": "license-prompt-title" },
-      h("h2", { id: "license-prompt-title" }, hasKey ? "License needs attention" : "Activate NyoDriveDown to download"),
+      h("h2", { id: "license-prompt-title" }, hasKey ? "License needs attention" : "Activate Nyo Drive Assistant to download"),
       h("p", { class: "license-lead" }, hasKey ? info.message : "Scanning is free. Paste your license key to start downloading. You only do this once on this computer."),
       hasKey
         ? h(
@@ -176,7 +176,7 @@ export function createLicenseUi(call: Call, rerender: () => void) {
       field.row,
       errorLine(),
       !has ? buyLink() : null,
-      h("p", { class: "hint" }, "Checked with Polar when you activate and about once a week. If you are offline, NyoDriveDown keeps working for a while, and a download that is already running is never interrupted. Your key stays on this computer and is never included in diagnostics."),
+      h("p", { class: "hint" }, "Checked with Polar when you activate and about once a week. If you are offline, Nyo Drive Assistant keeps working for a while, and a download that is already running is never interrupted. Your key stays on this computer and is never included in diagnostics."),
     );
   }
 

@@ -2,7 +2,7 @@
   "name": "nyodrivedown",
   "version": "0.2.0",
   "private": true,
-  "description": "NyoDriveDown - download Google Drive folders file by file, no zips.",
+  "description": "Nyo Drive Assistant - download Google Drive folders file by file, no zips.",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",

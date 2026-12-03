@@ -116,14 +116,14 @@ export function createPanel(): Panel {
 
   const els = {
     wrap: h("div", { class: "wrap" }),
-    panel: h("section", { class: "window panel", "aria-label": "NyoDriveDown" }),
+    panel: h("section", { class: "window panel", "aria-label": "Nyo Drive Assistant" }),
     filesBtn: h("button", { class: "icon-btn", type: "button", onclick: () => setUi({ listOpen: !ui.listOpen }) }, svg(ICON.list)),
     historyBtn: h("button", { class: "icon-btn", type: "button", title: "Download history", "aria-label": "Download history", "aria-expanded": "false", onclick: () => void toggleHistory() }, svg(ICON.history)),
     history: h("section", { class: "window history-win hidden", "aria-label": "Download history" }),
     historyBody: h("div", { class: "history-body" }),
     viewSeg: h("div", { class: "seg", role: "group", "aria-label": "List view" }),
     filterBox: h("details", { class: "morefilters" }),
-    pill: h("button", { class: "pill", type: "button", id: "nyodrivedown-pill", "aria-label": "Expand NyoDriveDown" }),
+    pill: h("button", { class: "pill", type: "button", id: "nyodrivedown-pill", "aria-label": "Expand Nyo Drive Assistant" }),
     pillText: h("span"),
     pillMeter: h("i", { class: "meter" }),
     head: h("header", { class: "head" }),
@@ -158,7 +158,7 @@ export function createPanel(): Panel {
 
   const sidePanelBtn = h("button", { class: "icon-btn", type: "button", title: "Open full side panel", "aria-label": "Open full side panel", onclick: () => void openSidePanel() }, svg(ICON.sidePanel));
   const collapseBtn = h("button", { class: "icon-btn", type: "button", title: "Collapse", "aria-label": "Collapse", onclick: () => setUi({ collapsed: true }) }, svg(ICON.collapse));
-  els.head.append(svg(MARK), h("h2", null, "NyoDriveDown"), els.historyBtn, els.filesBtn, sidePanelBtn, collapseBtn);
+  els.head.append(svg(MARK), h("h2", null, "Nyo Drive Assistant"), els.historyBtn, els.filesBtn, sidePanelBtn, collapseBtn);
   els.status.append(h("span", { class: "dot" }), els.statusLabel, els.detail);
   els.progress.append(
     h("div", { class: "row top" }, els.progressCount, els.progressSpeed),
@@ -305,7 +305,7 @@ export function createPanel(): Panel {
   function markDead(): void {
     dead = true;
     window.clearTimeout(timer);
-    notice = { text: "NyoDriveDown was updated. Reload this page to keep using it.", bad: true };
+    notice = { text: "Nyo Drive Assistant was updated. Reload this page to keep using it.", bad: true };
     renderAll();
   }
 
@@ -337,7 +337,7 @@ export function createPanel(): Panel {
 
   async function openSidePanel(diagnose?: string): Promise<void> {
     const r = await call(diagnose ? { type: "open-side-panel", diagnose } : { type: "open-side-panel" });
-    if (r && !r.ok) say("Could not open it. Click the NyoDriveDown icon in the toolbar.", true);
+    if (r && !r.ok) say("Could not open it. Click the Nyo Drive Assistant icon in the toolbar.", true);
   }
 
   async function useApiMode(): Promise<void> {
@@ -581,7 +581,7 @@ export function createPanel(): Panel {
   }
 
   function renderPill(): void {
-    let text = "NyoDriveDown";
+    let text = "Nyo Drive Assistant";
     if (inRun()) text = `${view.done.toLocaleString()} / ${view.total.toLocaleString()} files`;
     else if (view.status === "scanned") text = `${selectionSummary.count.toLocaleString()} files found`;
     else if (view.status === "scanning") text = "Scanning";

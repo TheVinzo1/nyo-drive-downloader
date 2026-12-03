@@ -99,7 +99,7 @@ const PROBE_REASON: Partial<Record<DownloadCheck["kind"], string>> = {
 async function probeFailure(item: QueueItem): Promise<string | null> {
   if (cookieMode()) {
     const check = await probeCookieDownload(session, cookieDownloadUrl(item, queue.getState().authUser));
-    console.info(`[NyoDriveDown] cookie download refused, Drive says: ${check.kind}`);
+    console.info(`[Nyo Drive Assistant] cookie download refused, Drive says: ${check.kind}`);
     return PROBE_REASON[check.kind] ?? null;
   }
   const token = await getToken(false, false);
@@ -131,7 +131,7 @@ async function checkComplete(item: QueueItem, downloadId: number): Promise<{ err
   const check = await probeCookieDownload(session, url, { expectHtml: false }).catch(() => ({ kind: "web-page", title: "unreadable page" }) as DownloadCheck);
   if (check.kind === "virus-scan") item.downloadUrl = check.url;
   const code = pageCode(check) ?? "NYO_WEB_PAGE:Drive sent a web page";
-  console.warn(`[NyoDriveDown] download #${downloadId} was a web page, not the file (${check.kind}); removing it`);
+  console.warn(`[Nyo Drive Assistant] download #${downloadId} was a web page, not the file (${check.kind}); removing it`);
   return { error: code };
 }
 
@@ -239,7 +239,7 @@ export async function maintain(): Promise<void> {
   }
   await queue.flush();
   await flushDone();
-  await recordBatch(queue.getState()).catch((e) => console.warn("[NyoDriveDown] history write failed", e));
+  await recordBatch(queue.getState()).catch((e) => console.warn("[Nyo Drive Assistant] history write failed", e));
   await syncAlarm();
   scheduleWake();
 }

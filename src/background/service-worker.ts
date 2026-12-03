@@ -57,13 +57,13 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: MENU_LINK,
-      title: "Download folder with NyoDriveDown (no zip)",
+      title: "Download folder with Nyo Drive Assistant (no zip)",
       contexts: ["link"],
       targetUrlPatterns: FOLDER_PATTERNS,
     });
     chrome.contextMenus.create({
       id: MENU_PAGE,
-      title: "Download this folder with NyoDriveDown (no zip)",
+      title: "Download this folder with Nyo Drive Assistant (no zip)",
       contexts: ["page"],
       documentUrlPatterns: FOLDER_PATTERNS,
     });
@@ -74,7 +74,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   const link = info.menuItemId === MENU_LINK ? info.linkUrl : info.pageUrl;
   if (!link) return;
   const opened = openPanel(tab?.id);
-  void Promise.all([opened, setPendingLink(link)]).catch((e) => console.warn("[NyoDriveDown] could not open the panel", e));
+  void Promise.all([opened, setPendingLink(link)]).catch((e) => console.warn("[Nyo Drive Assistant] could not open the panel", e));
 });
 
 chrome.downloads.onChanged.addListener((delta) => void handleDownloadChanged(delta));
@@ -102,7 +102,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
         ? buildCookieDownloadRequest(item, { authUser: scan!.root.authUser })
         : buildDownloadRequest(item, await getToken(false, true));
     const downloadId = await startChromeDownload(req);
-    console.info(`[NyoDriveDown] started download #${downloadId} -> ${f.path}`);
+    console.info(`[Nyo Drive Assistant] started download #${downloadId} -> ${f.path}`);
     return new Promise((resolve) => {
       const onChanged = (d: chrome.downloads.DownloadDelta) => {
         if (d.id !== downloadId) return;

@@ -1,6 +1,6 @@
-# Publishing NyoDriveDown on the Chrome Web Store (unlisted, for yourself)
+# Publishing Nyo Drive Assistant on the Chrome Web Store (unlisted, for yourself)
 
-Goal: install NyoDriveDown with one click on "Add to Chrome", like any Store extension, instead of "Load unpacked".
+Goal: install Nyo Drive Assistant with one click on "Add to Chrome", like any Store extension, instead of "Load unpacked".
 
 Why the Store? Chrome on normal Windows and Mac refuses extensions that are loaded from a `.crx` file or an unpacked
 folder in a "normal" way (it nags you, or disables them after a restart). The only one-click route is the Chrome Web
@@ -15,7 +15,7 @@ Everything the Store needs is already in this repository:
 | Privacy policy | [`store-assets/PRIVACY.md`](store-assets/PRIVACY.md) and [`store-assets/privacy.html`](store-assets/privacy.html) |
 | Images | `store-assets/icon-128.png`, `store-assets/promo-small-440x280.png`, `store-assets/screenshots/*.png` (1280x800) |
 
-> **Cookie mode is the default (v0.2).** NyoDriveDown works with the Google account you are already signed in to in
+> **Cookie mode is the default (v0.2).** Nyo Drive Assistant works with the Google account you are already signed in to in
 > Chrome, so the Store version needs **no OAuth client**. Parts 5 and 6 (OAuth) are optional: only do them if you also
 > want the backup "API mode" to work in the Store version. What was checked for cookie mode is listed in
 > [Cookie mode: what was re-checked](#cookie-mode-what-was-re-checked) at the end of this file.
@@ -143,11 +143,11 @@ Quick alternative without Pages: use the GitHub link of `store-assets/PRIVACY.md
 here. If you do want API mode: the Store ID (part 3, step 4) is not the old `ejejfncihjliiopghgcnfopiopddefen`, so
 Google sign-in needs a client for the new ID.
 
-1. Open <https://console.cloud.google.com> and pick the **NyoDriveDown** project (see `SETUP.md`, "Optional backup
+1. Open <https://console.cloud.google.com> and pick the **Nyo Drive Assistant** project (see `SETUP.md`, "Optional backup
    mode", if you have not created it yet).
 2. **APIs & Services**, then **Credentials** (or **Clients**).
 3. Click **Create credentials**, then **OAuth client ID**.
-4. **Application type**: **Chrome Extension**. **Name**: `NyoDriveDown (Web Store)`.
+4. **Application type**: **Chrome Extension**. **Name**: `Nyo Drive Assistant (Web Store)`.
 5. **Item ID**: paste the Store ID. Click **Create**.
 6. Copy the new **Client ID** (`123...apps.googleusercontent.com`).
 7. In `manifest.json` replace the `client_id` value with it. Keep `"key"` as is, or replace it with the Store key from
@@ -163,14 +163,14 @@ You can keep the old client for unpacked testing, or delete it. A manifest can o
 Everything in this part applies **only to API mode**. Cookie mode has no consent screen, no test users and no 7-day
 sign-out: anyone who installs the extension and is signed in to Google in Chrome can use it.
 
-In API mode NyoDriveDown asks Google for the scope `drive.readonly` ("See and download all your Google Drive files"). Google classes
+In API mode Nyo Drive Assistant asks Google for the scope `drive.readonly` ("See and download all your Google Drive files"). Google classes
 this as a **restricted scope**. That has consequences:
 
 - **For you only (personal use, what this guide sets up):** keep the consent screen in **Testing** mode and add your
   Gmail as a **Test user** (Google Cloud Console, **Google Auth Platform** or **OAuth consent screen**, then
   **Audience**, then **Test users**, then **Add users**). This needs no review by Google and costs nothing. Limits:
   - Only the test users you list (up to 100) can sign in.
-  - Google shows "Google hasn't verified this app". Click **Advanced**, then **Go to NyoDriveDown (unsafe)**. That is
+  - Google shows "Google hasn't verified this app". Click **Advanced**, then **Go to Nyo Drive Assistant (unsafe)**. That is
     expected for your own app.
   - **About every 7 days Google signs you out** in Testing mode. Click the extension, sign in again, approve. Your
     queue is kept.
@@ -178,7 +178,7 @@ this as a **restricted scope**. That has consequences:
   press **Publish app** on the consent screen and pass Google's **OAuth verification** for a restricted scope. That
   needs a public privacy policy, a demo video, a verified domain and a yearly third-party **security assessment
   (CASA)** that usually costs money. Not worth it for a personal tool. Do not do this unless you really want to share
-  NyoDriveDown widely.
+  Nyo Drive Assistant widely.
 - Being an **Unlisted** Store item does not change any of this for API mode: only test users can *sign in* with it.
   Friends you share the link with can simply use cookie mode instead.
 
@@ -203,7 +203,7 @@ setup (LISTING.md section 7).
    `https://chromewebstore.google.com/detail/<Store ID>` also works.
 6. Open that link in Chrome and click **Add to Chrome**, then **Add extension**. Pin the icon from the puzzle-piece
    menu. Save the link: unlisted items cannot be found by search.
-7. No sign-in step: make sure you are signed in to Google Drive in Chrome, open a Drive folder and use the NyoDriveDown
+7. No sign-in step: make sure you are signed in to Google Drive in Chrome, open a Drive folder and use the Nyo Drive Assistant
    panel. Do the Chrome download settings from `SETUP.md` (download folder, "ask where to save" off).
 
 ## Part 8 - Publish an update

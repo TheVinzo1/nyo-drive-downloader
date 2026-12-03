@@ -78,7 +78,7 @@ console.log("--- side panel activation prompt");
 await panel.reload();
 await panel.locator(".license-card").waitFor({ timeout: 8000 });
 await panel.screenshot({ path: `${shots}/l1-prompt.png` });
-ok("activation prompt is shown after a scan", /Activate NyoDriveDown to download/.test(await panel.locator(".license-card").innerText()));
+ok("activation prompt is shown after a scan", /Activate Nyo Drive Assistant to download/.test(await panel.locator(".license-card").innerText()));
 await panel.locator("footer .btn.primary", { hasText: "Start" }).click();
 ok("pressing Start without a license sends you to the key box", await panel.evaluate(() => document.activeElement?.id === "license-key-prompt"));
 

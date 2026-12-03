@@ -75,10 +75,10 @@ describe("sanitizeListingPage", () => {
 describe("buildListingPageFile", () => {
   it("starts with a header that says it contains file names and what was removed, one section per page", () => {
     const file = buildListingPageFile([page(), page({ requestUrl: "https://drive.google.com/u/2/embeddedfolderview?id=x", status: 404 })], { version: "0.2.0", savedAt: Date.UTC(2026, 11, 2, 17, 0) });
-    expect(file.filename).toBe("nyodrivedown-listing-page-2026-12-02T17-00-00.html");
+    expect(file.filename).toBe("nyo-drive-assistant-listing-page-2026-12-02T17-00-00.html");
     expect(file.text).toMatch(/contains the names of files and folders/i);
     expect(file.text).toMatch(/e-mail addresses, tokens/i);
-    expect(file.text.match(/NyoDriveDown listing page \d of 2/g)).toHaveLength(2);
+    expect(file.text.match(/Nyo Drive Assistant listing page \d of 2/g)).toHaveLength(2);
     expect(file.text).toContain(REQ);
     expect(file.text).toMatch(/HTTP 404/);
   });

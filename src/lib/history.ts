@@ -151,7 +151,7 @@ export function buildNotification(b: HistoryBatch): { title: string; message: st
   if (bad > 0) {
     return {
       title: `Download finished with errors: ${b.rootName}`,
-      message: `${files(b.counts.done)} downloaded${size}, ${bad.toLocaleString("en-US")} failed. Open NyoDriveDown and press Retry failed.`,
+      message: `${files(b.counts.done)} downloaded${size}, ${bad.toLocaleString("en-US")} failed. Open Nyo Drive Assistant and press Retry failed.`,
     };
   }
   const skipped = b.counts.skipped > 0 ? ` ${b.counts.skipped.toLocaleString("en-US")} already on disk, skipped.` : "";

@@ -37,10 +37,10 @@ export interface GateDenial {
 /** null = go ahead. Otherwise the refusal to return to whoever pressed Start. Scanning never calls this. */
 export function gateDenial(view: LicenseView, gated: boolean = isGated()): GateDenial | null {
   if (!gated || view.licensed) return null;
-  const how = "Open the NyoDriveDown side panel, then Settings, then License, and paste your key.";
+  const how = "Open the Nyo Drive Assistant side panel, then Settings, then License, and paste your key.";
   const error =
     view.state === "none"
-      ? `Scanning is free, but downloading needs a NyoDriveDown license. ${how}`
+      ? `Scanning is free, but downloading needs a Nyo Drive Assistant license. ${how}`
       : `Downloads are paused: ${view.message} ${view.state === "needs-check" ? "" : how}`.trim();
   return { ok: false, error, code: LICENSE_REQUIRED_CODE };
 }
