@@ -146,6 +146,8 @@ const fake = startFakeGoogle();
   const fetches = fake.log.filter((r) => r.host === "drive.google.com");
   check(fetches.length > 0 && fetches.every((r) => r.cookies.includes("SID")), "extension fetches carried the Lax session cookie", `${fetches.filter((r) => r.cookies.includes("SID")).length}/${fetches.length}`);
   check(dl.some((r) => /uuid=/.test(r.query)), "virus-scan page followed via its 'Download anyway' link");
+  const bigDl = dl.filter((r) => r.query.includes("fileBigBin01"));
+  check(bigDl.length > 0 && bigDl.every((r) => /uuid=/.test(r.query) && /at=/.test(r.query)), "Chrome never downloads the virus-scan page itself (no .htm, no Save As box)", bigDl.map((r) => r.query.replace(/[?&]id=[^&]+/, "")).join(" "));
 
   console.log("\n== second run skips finished files ==");
   await sw.evaluate((l) => globalThis.nyo.scan(l), LINK);
