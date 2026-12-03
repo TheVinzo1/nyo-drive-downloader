@@ -89,7 +89,7 @@ export function summarizeSelection(files: ScanFile[], selected: ReadonlySet<stri
 }
 
 /** Selected files this queue has not saved yet (done and skipped count as saved). */
-export function remainingSelected(files: ScanFile[], selected: ReadonlySet<string>, statuses: Readonly<Record<string, string>>): number {
+export function remainingSelected(files: ScanFile[], selected: { has(id: string): boolean }, statuses: Readonly<Record<string, string>>): number {
   let left = 0;
   for (const f of files) if (selected.has(f.id) && statuses[f.id] !== "done" && statuses[f.id] !== "skipped") left++;
   return left;

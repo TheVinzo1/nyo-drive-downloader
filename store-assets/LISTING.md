@@ -102,6 +102,11 @@ Adds a right-click item, "Download folder with NyoDriveDown (no zip)", on Google
 A repeating alarm (every 30 seconds, only while a download is running) wakes the extension's background service worker so the queue keeps starting the next files and updating progress. The alarm is removed when the queue is idle.
 ```
 
+**notifications**
+```
+Shows one desktop notification when a folder download finishes (or stops because of an error such as a full disk), with the number of files downloaded and failed. It is the only way to tell the user about a download that ran for an hour while they worked in another window. It shows only text the extension wrote itself, and the user can turn it off in Settings.
+```
+
 **Host permission: https://drive.google.com/\***
 ```
 Default mode: reads the list of files in the folder the user chose from Drive's folder page (drive.google.com/embeddedfolderview) using the user's existing Drive session, and checks that the user is signed in. Also shows the NyoDriveDown panel on Google Drive folder pages (content script, which only reads the page address) and recognises Drive folder links for the right-click menu. It does not change any Drive content.

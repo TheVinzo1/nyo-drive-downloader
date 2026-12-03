@@ -3,6 +3,12 @@ import { parseFolderLink } from "../lib/folder-link";
 import type { Request, Response, ScanStateInfo, StateResponse } from "../lib/messages";
 import { SWITCHED_TO_API } from "../lib/fallback";
 import type { ItemStatus, QueueSnapshot, ScanFile, ScanResult, Settings } from "../lib/types";
+import { SelectionModel } from "../lib/selection-model";
+import { buildTree, type TreeNode } from "../lib/tree";
+import { flattenFolders, type FolderRow } from "../lib/tree-flatten";
+import type { HistoryBatch } from "../lib/history";
+import { LARGE_FOLDER, createFiltersView, type FiltersView } from "../sidepanel/filters-view";
+import { historyView } from "../sidepanel/history-view";
 import { h, svg } from "../sidepanel/dom";
 import css from "./panel.css?inline";
 import {
@@ -16,9 +22,6 @@ import {
   listFooter,
   progressNote,
   remainingSelected,
-  selectionForTab,
-  setIds,
-  summarizeSelection,
   visibleRange,
   visibleTabs,
   type PanelView,
@@ -39,6 +42,8 @@ const ICON = {
   check: icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   spinner: icon('<path d="M12 3a9 9 0 1 0 9 9"/>'),
   failed: icon('<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>'),
+  history: icon('<path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>'),
+  chevron: icon('<path d="M9 6l6 6-6 6"/>'),
   waiting: icon('<circle cx="12" cy="12" r="8" stroke-dasharray="2 3"/>'),
   skipped: icon('<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>'),
 };
@@ -46,6 +51,8 @@ const ICON = {
 interface SavedUi {
   collapsed: boolean;
   listOpen: boolean;
+  /** "files" is the flat list, "folders" the folder tree with exclusion. */
+  listView: "files" | "folders";
   right: number;
   bottom: number;
 }
@@ -67,19 +74,30 @@ export function createPanel(): Panel {
   let result: ScanResult | null = null;
   let loadedScanAt: number | undefined;
   let statuses: Record<string, ItemStatus> = {};
+  let sel: SelectionModel | null = null;
+  let tree: TreeNode | null = null;
+  let dirIndex = new Map<string, TreeNode>();
+  let filters: FiltersView | null = null;
+  let selRev = 0;
+  let expanded = new Set<string>([""]);
+  let folderRows: FolderRow[] = [];
+  let folderKey: unknown[] = [];
+  let historyOpen = false;
+  let historyList: HistoryBatch[] = [];
+  let confirmClearHistory = false;
   let sizes: Record<string, number> = {};
-  let selected = new Set<string>();
   let tab: TabId = "all";
   let query = "";
   let notice: { text: string; bad: boolean } | null = null;
   let confirmCancel = false;
-  let ui: SavedUi = { collapsed: false, listOpen: false, right: 24, bottom: 24 };
+  let ui: SavedUi = { collapsed: false, listOpen: false, listView: "files", right: 24, bottom: 24 };
   let dead = false;
   let mounted = false;
   let timer: number | undefined;
   let busy = false;
   let selectionSummary = { count: 0, bytes: 0, unknown: 0 };
   let summaryKey: unknown[] = [];
+  const selected = { has: (id: string) => sel?.selected.has(id) ?? false };
   let lastRows: ScanFile[] = [];
   let rowsKey: unknown[] = [];
   let rowsSignature = "";
@@ -100,6 +118,11 @@ export function createPanel(): Panel {
     wrap: h("div", { class: "wrap" }),
     panel: h("section", { class: "window panel", "aria-label": "NyoDriveDown" }),
     filesBtn: h("button", { class: "icon-btn", type: "button", onclick: () => setUi({ listOpen: !ui.listOpen }) }, svg(ICON.list)),
+    historyBtn: h("button", { class: "icon-btn", type: "button", title: "Download history", "aria-label": "Download history", "aria-expanded": "false", onclick: () => void toggleHistory() }, svg(ICON.history)),
+    history: h("section", { class: "window history-win hidden", "aria-label": "Download history" }),
+    historyBody: h("div", { class: "history-body" }),
+    viewSeg: h("div", { class: "seg", role: "group", "aria-label": "List view" }),
+    filterBox: h("details", { class: "morefilters" }),
     pill: h("button", { class: "pill", type: "button", id: "nyodrivedown-pill", "aria-label": "Expand NyoDriveDown" }),
     pillText: h("span"),
     pillMeter: h("i", { class: "meter" }),
@@ -135,7 +158,7 @@ export function createPanel(): Panel {
 
   const sidePanelBtn = h("button", { class: "icon-btn", type: "button", title: "Open full side panel", "aria-label": "Open full side panel", onclick: () => void openSidePanel() }, svg(ICON.sidePanel));
   const collapseBtn = h("button", { class: "icon-btn", type: "button", title: "Collapse", "aria-label": "Collapse", onclick: () => setUi({ collapsed: true }) }, svg(ICON.collapse));
-  els.head.append(svg(MARK), h("h2", null, "NyoDriveDown"), els.filesBtn, sidePanelBtn, collapseBtn);
+  els.head.append(svg(MARK), h("h2", null, "NyoDriveDown"), els.historyBtn, els.filesBtn, sidePanelBtn, collapseBtn);
   els.status.append(h("span", { class: "dot" }), els.statusLabel, els.detail);
   els.progress.append(
     h("div", { class: "row top" }, els.progressCount, els.progressSpeed),
@@ -150,26 +173,49 @@ export function createPanel(): Panel {
   els.allRow.append(els.allBox, els.allText);
   els.viewport.append(els.spacer, els.empty);
   const closeList = h("button", { class: "icon-btn", type: "button", title: "Close file list", "aria-label": "Close file list", onclick: () => setUi({ listOpen: false }) }, svg(ICON.close));
-  els.list.append(h("header", { class: "list-head" }, els.listTitle, closeList), els.search, els.allRow, els.viewport, els.listFoot);
-  els.wrap.append(els.list, els.panel, els.pill);
+  els.list.append(h("header", { class: "list-head" }, els.listTitle, closeList), els.viewSeg, els.search, els.filterBox, els.allRow, els.viewport, els.listFoot);
+  const closeHistory = h("button", { class: "icon-btn", type: "button", title: "Close history", "aria-label": "Close history", onclick: () => void toggleHistory(false) }, svg(ICON.close));
+  els.history.append(h("header", { class: "list-head" }, h("h3", null, "Download history"), closeHistory), els.historyBody);
+  els.wrap.append(els.history, els.list, els.panel, els.pill);
   shadow.append(style, els.wrap);
 
   els.allBox.addEventListener("change", () => {
+    if (!sel) return;
     const ids = lastRows.map((f) => f.id);
-    selected = setIds(selected, ids, els.allBox.checked);
-    renderAll();
+    if (listMode() === "select") changeSelection(() => sel!.setMany(ids, els.allBox.checked));
   });
+  let searchTimer: number | undefined;
   els.search.addEventListener("input", () => {
     query = els.search.value;
     els.viewport.scrollTop = 0;
-    renderList();
+    window.clearTimeout(searchTimer);
+    if (sel && sel.files.length > LARGE_FOLDER) searchTimer = window.setTimeout(renderList, 120);
+    else renderList();
   });
   els.viewport.addEventListener("scroll", () => renderRows(), { passive: true });
   els.spacer.addEventListener("change", (e) => {
     const box = e.target as HTMLInputElement;
     const id = box.dataset.id;
-    if (id) selected = setIds(selected, [id], box.checked);
-    renderAll();
+    const key = box.dataset.dir;
+    if (id && sel) changeSelection(() => sel!.toggleFile(id, box.checked));
+    else if (key !== undefined && sel && tree) {
+      const node = findDir(tree, key);
+      if (node) changeSelection(() => sel!.toggleFolder(node, box.checked));
+    }
+  });
+  els.spacer.addEventListener("click", (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
+    if (!btn || !sel || !tree) return;
+    const key = btn.dataset.key ?? "";
+    if (btn.dataset.act === "toggle") {
+      if (expanded.has(key)) expanded.delete(key);
+      else expanded.add(key);
+      folderKey = [];
+      renderList();
+    } else if (btn.dataset.act === "exclude") {
+      const node = findDir(tree, key);
+      if (node) changeSelection(() => sel!.excludeFolder(node));
+    }
   });
 
   // dragging by the header
@@ -199,6 +245,35 @@ export function createPanel(): Panel {
   });
 
   // ---------------------------------------------------------------- actions
+  const findDir = (_root: TreeNode, key: string): TreeNode | undefined => dirIndex.get(key);
+
+  function changeSelection(fn: () => void): void {
+    fn();
+    selRev++;
+    filters?.update();
+    renderAll();
+  }
+
+  async function toggleHistory(open = !historyOpen): Promise<void> {
+    historyOpen = open;
+    confirmClearHistory = false;
+    if (open) await loadHistory();
+    renderAll();
+  }
+
+  async function loadHistory(): Promise<void> {
+    const r = await call({ type: "get-history" });
+    if (r?.ok && "history" in r && r.history) historyList = r.history;
+  }
+
+  async function historyAct(req: Request): Promise<void> {
+    const r = await call(req);
+    if (r && !r.ok) say(r.error, true);
+    await loadHistory();
+    void tick();
+    renderAll();
+  }
+
   function pageFolderId(): string | null {
     return parseFolderLink(location.href)?.id ?? null;
   }
@@ -317,10 +392,10 @@ export function createPanel(): Panel {
 
   // ---------------------------------------------------------------- render
   function selectionNow(): { count: number; bytes: number; unknown: number } {
-    const key = [result, selected];
+    const key = [result, sel, selRev];
     if (key.some((v, i) => v !== summaryKey[i])) {
       summaryKey = key;
-      selectionSummary = result ? summarizeSelection(result.files, selected) : { count: 0, bytes: 0, unknown: 0 };
+      selectionSummary = sel ? sel.stats() : { count: 0, bytes: 0, unknown: 0 };
     }
     return selectionSummary;
   }
@@ -345,6 +420,9 @@ export function createPanel(): Panel {
     els.panel.classList.toggle("hidden", ui.collapsed);
     els.pill.classList.toggle("hidden", !ui.collapsed);
     els.list.classList.toggle("hidden", ui.collapsed || !ui.listOpen);
+    els.history.classList.toggle("hidden", ui.collapsed || !historyOpen);
+    els.historyBtn.classList.toggle("on", historyOpen);
+    els.historyBtn.setAttribute("aria-expanded", String(historyOpen));
     place();
 
     els.statusLabel.textContent = view.label;
@@ -390,6 +468,34 @@ export function createPanel(): Panel {
     renderButtons();
     renderPill();
     renderList();
+    renderHistory();
+  }
+
+  function renderHistory(): void {
+    if (ui.collapsed || !historyOpen) return;
+    const busy = !!queue && queue.runState !== "idle";
+    els.historyBody.replaceChildren(
+      ...historyView(historyList, {
+        currentBatchId: queue?.batchId,
+        queueBusy: busy,
+        confirmClear: confirmClearHistory,
+        onResume: () => void act({ type: "resume" }, "Could not resume.").then(() => loadHistory()).then(renderAll),
+        onRetryFailed: (b) => void historyAct({ type: "history-retry-failed", id: b.id }),
+        onOpenDownloads: (b) => void call({ type: "open-downloads", query: b.rootName }),
+        onAskClear: () => {
+          confirmClearHistory = true;
+          renderAll();
+        },
+        onClear: () => {
+          confirmClearHistory = false;
+          void historyAct({ type: "clear-history" });
+        },
+        onCancelClear: () => {
+          confirmClearHistory = false;
+          renderAll();
+        },
+      }),
+    );
   }
 
   function renderTabs(files: ScanFile[]): void {
@@ -412,7 +518,7 @@ export function createPanel(): Panel {
             "aria-selected": String(t.id === tab),
             onclick: () => {
               tab = t.id;
-              if (result) selected = selectionForTab(result.files, t.id);
+              if (listMode() === "select" && filters) filters.setGroups(t.id === "all" ? [] : [t.id]);
               // A type tab is a filter: show the files it picked so they can be checked or unchecked.
               setUi({ listOpen: true });
             },
@@ -491,14 +597,34 @@ export function createPanel(): Panel {
     if (ui.collapsed || !ui.listOpen) return;
     const own = hasResult() ? (result as ScanResult) : null;
     const mode = listMode();
+    const folders = mode === "select" && ui.listView === "folders" && own !== null && tree !== null;
+    els.listTitle.textContent = own ? `Files in ${own.root.name}` : "Files";
+    renderViewSeg(mode === "select" && own !== null);
+    els.search.classList.toggle("hidden", folders || mode === "run");
+    els.filterBox.classList.toggle("hidden", mode === "run" || own === null);
+    els.allRow.classList.toggle("hidden", mode === "run" || folders);
+
+    if (folders && sel && tree) {
+      const key = [tree, expanded.size, [...expanded].join("|")];
+      if (key.some((v, i) => v !== folderKey[i])) {
+        folderKey = key;
+        folderRows = flattenFolders(tree, expanded);
+      }
+      els.listFoot.textContent = `${selectionSummary.count.toLocaleString()} of ${own!.files.length.toLocaleString()} selected${sel.excluded.size > 0 ? `, ${sel.excluded.size.toLocaleString()} ${sel.excluded.size === 1 ? "folder" : "folders"} excluded` : ""}, 0 zip files`;
+      els.spacer.style.height = `${folderRows.length * ROW_HEIGHT}px`;
+      els.empty.classList.toggle("hidden", folderRows.length > 0);
+      els.empty.textContent = "This folder has no subfolders.";
+      renderRows();
+      return;
+    }
+
     const all = own ? (mode === "run" ? own.files.filter((f) => statuses[f.id] !== undefined) : own.files) : [];
-    const key = [all, tab, query];
+    const rev = sel && mode === "select" ? sel.filterVersion : 0;
+    const key = [all, tab, query, rev, mode];
     if (key.some((v, i) => v !== rowsKey[i])) {
       rowsKey = key;
-      lastRows = filterFiles(all, tab, query);
+      lastRows = mode === "select" && sel ? filterFiles(all.filter((f) => sel!.passes(f.id)), "all", query) : filterFiles(all, tab, query);
     }
-    els.listTitle.textContent = own ? `Files in ${own.root.name}` : "Files";
-    els.allRow.classList.toggle("hidden", mode === "run");
     const shownSelected = lastRows.filter((f) => selected.has(f.id)).length;
     els.allBox.checked = lastRows.length > 0 && shownSelected === lastRows.length;
     els.allBox.indeterminate = shownSelected > 0 && shownSelected < lastRows.length;
@@ -511,16 +637,61 @@ export function createPanel(): Panel {
     renderRows();
   }
 
+  function renderViewSeg(show: boolean): void {
+    els.viewSeg.classList.toggle("hidden", !show);
+    if (!show) return;
+    const sig = ui.listView;
+    if (els.viewSeg.dataset.sig === sig) return;
+    els.viewSeg.dataset.sig = sig;
+    const btn = (id: SavedUi["listView"], label: string) =>
+      h("button", { type: "button", "aria-pressed": String(ui.listView === id), onclick: () => { els.viewport.scrollTop = 0; rowsSignature = ""; setUi({ listView: id }); } }, label);
+    els.viewSeg.replaceChildren(btn("files", "Files"), btn("folders", "Folders"));
+  }
+
   function renderRows(): void {
     if (ui.collapsed || !ui.listOpen) return;
     const mode = listMode();
+    const folders = mode === "select" && ui.listView === "folders" && tree !== null && sel !== null;
+    const total = folders ? folderRows.length : lastRows.length;
     const { start, end } = visibleRange({
       scrollTop: els.viewport.scrollTop,
       viewport: els.viewport.clientHeight || 360,
       rowHeight: ROW_HEIGHT,
-      total: lastRows.length,
+      total,
       overscan: 6,
     });
+    if (folders && sel) {
+      const rows = folderRows.slice(start, end);
+      const stats = rows.map((r) => sel!.folderStats(r.node));
+      const signature = `folders|${start}|${total}|${rows.map((r, i) => `${r.node.key}:${stats[i]!.selected}/${stats[i]!.total}:${expanded.has(r.node.key)}:${sel!.excluded.has(r.node.key)}`).join(",")}`;
+      if (signature === rowsSignature) return;
+      rowsSignature = signature;
+      els.spacer.replaceChildren(
+        ...rows.map((r, i) => {
+          const st = stats[i]!;
+          const open = expanded.has(r.node.key);
+          const excluded = sel!.excluded.has(r.node.key);
+          const hasSub = r.node.children.some((c) => c.isDir);
+          const box = h("input", { type: "checkbox", "data-dir": r.node.key, checked: st.state === "all", indeterminate: st.state === "some", "aria-label": `Select folder ${r.node.name}` });
+          const shown = st.selected === st.total ? st.total.toLocaleString() : `${st.selected.toLocaleString()}/${st.total.toLocaleString()}`;
+          const bytes = st.selected === 0 ? "" : st.unknown > 0 && st.bytes === 0 ? " · ?" : ` · ${formatBytes(st.bytes)}${st.unknown > 0 ? "+" : ""}`;
+          return h(
+            "div",
+            { class: `item folder${excluded ? " excluded" : ""}`, style: `top:${(start + i) * ROW_HEIGHT}px;padding-left:${16 + r.depth * 14}px`, title: r.node.key, "data-key": r.node.key },
+            hasSub
+              ? h("button", { class: "chev", type: "button", "data-act": "toggle", "data-key": r.node.key, "aria-expanded": String(open), "aria-label": `${open ? "Collapse" : "Expand"} ${r.node.name}` }, svg(ICON.chevron))
+              : h("span", { class: "chev-gap" }),
+            box,
+            h("span", { class: "name" }, r.node.name),
+            excluded ? h("span", { class: "tag" }, "Excluded") : null,
+            h("span", { class: "size num" }, `${shown}${bytes}`),
+            excluded ? null : h("button", { class: "row-act", type: "button", "data-act": "exclude", "data-key": r.node.key, "aria-label": `Exclude folder ${r.node.name}`, title: "Leave this folder out" }, "Exclude"),
+          );
+        }),
+      );
+      return;
+    }
+
     const visible = lastRows.slice(start, end);
     const signature = `${mode}|${start}|${lastRows.length}|${visible.map((f) => `${f.id}:${mode === "select" ? selected.has(f.id) : ""}:${statuses[f.id] ?? "pending"}:${sizes[f.id] ?? ""}`).join(",")}`;
     if (signature === rowsSignature) return;
@@ -564,7 +735,32 @@ export function createPanel(): Panel {
         if (got?.ok && "result" in got && got.result) {
           result = got.result;
           loadedScanAt = r.scan.scannedAt;
-          selected = new Set(result.files.map((f) => f.id));
+          sel = new SelectionModel(result.files);
+          tree = buildTree(result.files);
+          dirIndex = new Map();
+          const index = (n: TreeNode) => {
+            for (const c of n.children) if (c.isDir) { dirIndex.set(c.key, c); index(c); }
+          };
+          index(tree);
+          expanded = new Set([""]);
+          folderKey = [];
+          selRev++;
+          filters = createFiltersView(
+            sel,
+            () => {
+              selRev++;
+              renderAll();
+            },
+            {
+              compact: true,
+              onReset: () => {
+                tab = "all";
+                query = "";
+                els.search.value = "";
+              },
+            },
+          );
+          els.filterBox.replaceChildren(h("summary", null, "More filters"), filters.el);
           tab = "all";
           query = "";
           els.search.value = "";

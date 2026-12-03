@@ -208,5 +208,24 @@ node scripts/smoke/cookie-floating-panel.mjs  # floating panel on a Drive page: 
                                               # and repeated-failure suggestions, signed out, Use API mode (video)
 ```
 
+History, filters, folder selection and notifications (stage 10), same fake Google:
+
+```bash
+npm run build
+node scripts/smoke/history-filters-panel.mjs    # side panel: type chips, name search (regex characters are literal), size limits and
+                                                # "leave out unknown sizes", folder Exclude and indeterminate boxes, history card,
+                                                # Retry failed (same batch / new linked batch), Open in Chrome downloads, Clear history,
+                                                # one notification per batch and none with the setting off (video, screenshots)
+node scripts/smoke/history-filters-floating.mjs # the same in the page panel: More filters, Files/Folders view, Exclude, history window
+node scripts/smoke/history-restart.mjs          # kills Chrome while a big file downloads, restarts the same profile: batch is
+                                                # Interrupted, Resume finishes it, finished files are not requested again
+node scripts/smoke/date-filter.mjs              # modified-date filter (only when dates are known: API mode) in both panels
+node scripts/smoke/perf-100k.mjs                # 100,000 files: filter, search, folder exclude and list views stay under ~0.2 s
+```
+
+The notification smoke records what the service worker asks Chrome to show (`chrome.notifications.create`);
+headless Chrome draws nothing, so how the message looks and what clicking it does is only in `TEST-PLAN.md`
+(tests 12 to 15).
+
 What these cannot prove: how real Google answers (folder size limits, shared drives, quota pages,
 multi-account). Those are the "real-Google unknown" tests in `TEST-PLAN.md`.

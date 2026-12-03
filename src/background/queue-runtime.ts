@@ -7,6 +7,9 @@ import { DownloadQueue, type ChromeDownloadInfo, type DownloadsPort, type QueueS
 import type { QueueItem, QueueState, ScanResult, Settings } from "../lib/types";
 import { getToken } from "./auth";
 import { startChromeDownload } from "./downloader";
+import { history, recordBatch } from "./history-runtime";
+import { parseFolderLink } from "../lib/folder-link";
+import { loadSettings } from "./scan-runner";
 
 const QUEUE_KEY = "queue:state";
 const ALARM = "nyo-tick";
@@ -44,7 +47,13 @@ async function cookieRequest(item: QueueItem) {
 const downloads: DownloadsPort = {
   start: async (item, token) => startChromeDownload(cookieMode() ? await cookieRequest(item) : buildDownloadRequest(item, token)),
   pause: (id) => chrome.downloads.pause(id),
-  resume: (id) => chrome.downloads.resume(id),
+  async resume(id) {
+    const [d] = await chrome.downloads.search({ id });
+    if (!d) throw new Error("This download is gone.");
+    // Still running (the extension reloaded, Chrome did not restart) or finished: nothing to resume.
+    if (d.state === "complete" || (d.state === "in_progress" && !d.paused)) return;
+    await chrome.downloads.resume(id);
+  },
   cancel: (id) => chrome.downloads.cancel(id),
   async discard(id) {
     await chrome.downloads.cancel(id).catch(() => {});
@@ -181,11 +190,26 @@ async function readProgress(): Promise<void> {
   }
 }
 
+const ALIVE_KEY = "nyo-alive";
+
+/**
+ * chrome.storage.session is cleared when Chrome restarts or the extension reloads, but not when the
+ * service worker merely goes to sleep. A running batch with no marker was cut off by a restart.
+ */
+async function wasRestarted(): Promise<boolean> {
+  const got = await chrome.storage.session.get(ALIVE_KEY).catch(() => ({}) as Record<string, unknown>);
+  await chrome.storage.session.set({ [ALIVE_KEY]: Date.now() }).catch(() => {});
+  return got[ALIVE_KEY] === undefined;
+}
+
 let ready: Promise<void> | null = null;
 /** Load the saved queue once per service-worker start and line it up with Chrome's downloads. */
 export function ensureReady(): Promise<void> {
   ready ??= (async () => {
     await queue.load();
+    const restarted = await wasRestarted();
+    const interrupted = restarted && queue.getState().runState === "running";
+    if (interrupted) await queue.markInterrupted("Chrome was restarted while this was downloading. Press Resume to continue; finished files are skipped.");
     if (queue.getState().items.some((i) => i.status === "active")) {
       const all = await chrome.downloads.search({ limit: 0, orderBy: ["-startTime"] });
       const infos: ChromeDownloadInfo[] = all.map((d) => ({
@@ -195,12 +219,13 @@ export function ensureReady(): Promise<void> {
         error: d.error,
         url: d.url,
       }));
-      await queue.reconcile(infos);
+      await queue.reconcile(infos, { keepInterrupted: restarted || queue.getState().interrupted === true });
     } else {
       await queue.tick();
     }
     await syncAlarm();
     scheduleWake();
+    await recordBatch(queue.getState()).catch(() => {});
   })();
   return ready;
 }
@@ -214,8 +239,14 @@ export async function maintain(): Promise<void> {
   }
   await queue.flush();
   await flushDone();
+  await recordBatch(queue.getState()).catch((e) => console.warn("[NyoDriveDown] history write failed", e));
   await syncAlarm();
   scheduleWake();
+}
+
+/** Write the history record now, for example right after the user pauses, cancels or retries. */
+export async function recordNow(): Promise<void> {
+  await recordBatch(queue.getState(), { force: true }).catch(() => {});
 }
 
 export async function handleDownloadChanged(delta: chrome.downloads.DownloadDelta): Promise<void> {
@@ -223,6 +254,7 @@ export async function handleDownloadChanged(delta: chrome.downloads.DownloadDelt
   await queue.onChanged({ id: delta.id, state: delta.state?.current as never, error: delta.error?.current });
   await queue.flush();
   await flushDone();
+  await recordBatch(queue.getState()).catch(() => {});
   await syncAlarm();
   scheduleWake();
 }
@@ -278,11 +310,52 @@ export async function startFromScan(scan: ScanResult, fileIds: string[], setting
     parallel: settings.parallel,
     source: scan.root.source ?? "api",
     authUser: scan.root.authUser,
+    batchId: crypto.randomUUID(),
+    rootResourceKey: scan.root.resourceKey,
   });
   await q.start();
+  await recordNow();
   await syncAlarm();
   scheduleWake();
   return { queued: items.length - skipped, skipped };
+}
+
+/** Download the failed files of an earlier batch again, as a new batch that points back at it. */
+export async function retryFromHistory(batchId: string): Promise<{ queued: number }> {
+  const q = await getQueue();
+  if (q.getState().batchId === batchId) {
+    await q.retryFailed();
+    await recordNow();
+    return { queued: q.getState().items.filter((i) => i.status === "pending").length };
+  }
+  if (q.getState().runState !== "idle") throw new Error("A download is already in progress. Cancel it or wait for it to finish.");
+  const batch = await history.get(batchId);
+  const items = await history.failedItems(batchId);
+  if (!batch || items.length === 0) throw new Error("There are no failed files saved for this download.");
+  const link = parseFolderLink(batch.link);
+  q.enqueue(items, {
+    rootId: batch.rootId,
+    rootName: batch.rootName,
+    parallel: (await loadSettings()).parallel,
+    source: batch.source,
+    authUser: link?.authUser,
+    batchId: crypto.randomUUID(),
+    rootResourceKey: link?.resourceKey,
+    retryOf: batchId,
+  });
+  await q.start();
+  await recordNow();
+  await syncAlarm();
+  scheduleWake();
+  return { queued: items.length };
+}
+
+/** Forget the history; a batch that is running right now stays so Resume and the final notification still work. */
+export async function clearHistory(): Promise<void> {
+  const q = await getQueue();
+  const running = q.getState().runState !== "idle";
+  await history.clear(running ? q.getState().batchId : undefined);
+  if (!running) q.forgetBatch();
 }
 
 export async function clearQueue(): Promise<void> {

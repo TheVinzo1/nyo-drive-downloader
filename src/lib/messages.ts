@@ -1,4 +1,5 @@
 import type { DiagnosticsResult } from "./diagnostics";
+import type { HistoryBatch } from "./history";
 import type { ConnectionMode, ItemStatus, QueueSnapshot, ScanProgress, ScanResult, Settings } from "./types";
 
 /** chrome.storage.local key: a folder link the side panel should run diagnostics for when it opens. */
@@ -31,6 +32,11 @@ export type Request =
   | { type: "get-item-statuses" }
   | { type: "take-pending-link" }
   | { type: "clear-queue" }
+  | { type: "get-history" }
+  | { type: "clear-history" }
+  | { type: "history-retry-failed"; id: string }
+  /** Opens Chrome's downloads page, filtered to this batch's folder name. */
+  | { type: "open-downloads"; query: string }
   | { type: "get-report" }
   | { type: "diagnose"; link: string; realDownload?: boolean }
   /** Opt-in: the raw (sanitized) embeddedfolderview page(s) for this link, to save as a file. */
@@ -47,7 +53,7 @@ export interface StateResponse {
 
 export type Response =
   | StateResponse
-  | { ok: true; result?: ScanResult | null; link?: string | null; csv?: string; queued?: number; skipped?: number; statuses?: Record<string, ItemStatus>; sizes?: Record<string, number> }
+  | { ok: true; result?: ScanResult | null; link?: string | null; csv?: string; queued?: number; skipped?: number; history?: HistoryBatch[]; statuses?: Record<string, ItemStatus>; sizes?: Record<string, number> }
   | { ok: true; diagnostics: DiagnosticsResult; report: string }
   | { ok: true; listingFile: { filename: string; text: string } }
   | { ok: false; error: string };

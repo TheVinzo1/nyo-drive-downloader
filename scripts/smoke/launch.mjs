@@ -7,10 +7,10 @@
 // `hostRules` maps real Google host names to the local fake (scripts/smoke/fake-google.mjs) so the
 // production build can be tested with real URLs; `cookies` are put into the profile as if the user had
 // signed in to Google; `prefs` are merged into the profile Preferences (e.g. blocking third-party
-// cookies). `mode` sets NyoDriveDown's connection mode; the dist-e2e stages default to "api".
+// cookies). `userDataDir` reuses a profile from an earlier launch (a browser restart). `mode` sets NyoDriveDown's connection mode; the dist-e2e stages default to "api".
 import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -61,10 +61,11 @@ export async function launch({
   hostRules,
   cookies,
   prefs = {},
+  userDataDir: reuseDir,
   mode = process.env.NYO_E2E === "1" ? "api" : undefined,
 } = {}) {
   const dist = resolve(root, process.env.NYO_E2E === "1" ? "dist-e2e" : "dist");
-  const userDataDir = mkdtempSync(join(tmpdir(), "nyo-chrome-"));
+  const userDataDir = reuseDir ?? mkdtempSync(join(tmpdir(), "nyo-chrome-"));
   const extArgs = [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`, "--no-sandbox", "--headless=new"];
   if (hostRules) extArgs.push(`--host-resolver-rules=${hostRules}`, "--ignore-certificate-errors");
   const ready = async (context, sw) => {
@@ -74,10 +75,12 @@ export async function launch({
 
   if (downloadDir) {
     mkdirSync(join(userDataDir, "Default"), { recursive: true });
-    writeFileSync(
-      join(userDataDir, "Default", "Preferences"),
-      JSON.stringify({ ...prefs, download: { default_directory: downloadDir, prompt_for_download: false } }),
-    );
+    if (!existsSync(join(userDataDir, "Default", "Preferences"))) {
+      writeFileSync(
+        join(userDataDir, "Default", "Preferences"),
+        JSON.stringify({ ...prefs, download: { default_directory: downloadDir, prompt_for_download: false } }),
+      );
+    }
     const proc = spawn(
       chromium.executablePath(),
       [...extArgs, `--remote-debugging-port=${port}`, `--user-data-dir=${userDataDir}`, `--window-size=${size.width},${size.height}`, "about:blank"],

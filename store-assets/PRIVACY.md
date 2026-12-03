@@ -21,8 +21,11 @@ The extension stores the following **only on your computer**, in the browser's l
 - the list of files in the current download queue, with their status and progress,
 - the result of the last folder scan (file names and paths),
 - a record of files already downloaded, so a repeated download can skip them,
+- the download history: for each of your last 50 downloads the folder name and link, the date, the counts, the total size and the names of files that failed with the reason (so you can retry them). Clear history in the side panel deletes it,
 - the Drive folder link you last asked it to scan,
 - the position and state of the panel on the Drive page.
+
+When a download finishes or fails, the extension shows a desktop notification (the `notifications` permission). Its text is made on your computer from the folder name and the file counts, and nothing is sent anywhere. You can turn it off in Settings.
 
 You can remove all of it at any time by removing the extension (`chrome://extensions`, then Remove).
 
