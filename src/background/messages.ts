@@ -103,8 +103,13 @@ export async function handleMessage(req: Request): Promise<Response> {
       }
       case "get-item-statuses": {
         const statuses: Record<string, ItemStatus> = {};
-        for (const item of (await getQueue()).getState().items) statuses[item.id] = item.status;
-        return { ok: true, statuses };
+        // Sizes cookie mode learned while downloading, so the file list can show them instead of "?".
+        const sizes: Record<string, number> = {};
+        for (const item of (await getQueue()).getState().items) {
+          statuses[item.id] = item.status;
+          if (!item.sizeUnknown && item.size > 0) sizes[item.id] = item.size;
+        }
+        return { ok: true, statuses, sizes };
       }
       case "diagnose":
         return { ok: true, ...(await diagnose(req.link, req.realDownload)) };

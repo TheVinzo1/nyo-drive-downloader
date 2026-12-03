@@ -72,6 +72,7 @@ button, input { font: inherit; color: inherit; }
 .tab:hover { color: var(--text); background: var(--surface-2); }
 .tab[aria-selected="true"] { color: var(--text); background: var(--surface-2); border-color: #3a414b; }
 .tablist { display: flex; gap: 4px; flex-wrap: wrap; }
+.list-toggle { margin-left: auto; }
 
 .progress { display: flex; flex-direction: column; gap: 4px; }
 .progress .row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }

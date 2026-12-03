@@ -14,12 +14,14 @@ import css from "./panel.css?inline";
 import {
   breakdownLine,
   derivePanelView,
+  downloadButton,
   fileTypeNote,
   filterFiles,
   headline,
   kindCounts,
   listFooter,
   progressNote,
+  remainingSelected,
   visibleRange,
   visibleTabs,
   type PanelView,
@@ -83,6 +85,7 @@ export function createPanel(): Panel {
   let historyOpen = false;
   let historyList: HistoryBatch[] = [];
   let confirmClearHistory = false;
+  let sizes: Record<string, number> = {};
   let tab: TabId = "all";
   let query = "";
   let notice: { text: string; bad: boolean } | null = null;
@@ -99,6 +102,7 @@ export function createPanel(): Panel {
   let rowsKey: unknown[] = [];
   let rowsSignature = "";
   let tabsSignature = "";
+  let lastStatusKey = "";
   let view: PanelView = derivePanelView({ scan, queue, result: null, pageFolderId: null, selection: selectionSummary });
 
   // ---------------------------------------------------------------- dom
@@ -515,14 +519,16 @@ export function createPanel(): Panel {
             onclick: () => {
               tab = t.id;
               if (listMode() === "select" && filters) filters.setGroups(t.id === "all" ? [] : [t.id]);
-              else renderAll();
+              // A type tab is a filter: show the files it picked so they can be checked or unchecked.
+              setUi({ listOpen: true });
             },
           },
           `${t.label} (${t.count.toLocaleString()})`,
         ),
       ),
     );
-    els.tabs.replaceChildren(els.tabList);
+    const toggle = h("button", { class: "link list-toggle", type: "button", "aria-expanded": String(ui.listOpen), onclick: () => setUi({ listOpen: !ui.listOpen }) }, ui.listOpen ? "Hide list" : "Choose files");
+    els.tabs.replaceChildren(els.tabList, toggle);
   }
 
   function renderNotice(): void {
@@ -562,8 +568,15 @@ export function createPanel(): Panel {
     els.left.disabled = !(view.canPause || view.canResume || view.canScan);
     els.right.className = view.canCancel ? "btn danger" : "btn primary";
     if (view.canCancel) els.right.textContent = confirmCancel ? "Stop all downloads" : "Cancel";
-    else els.right.textContent = view.status === "scanned" || view.canDownload ? `Download selected (${selectionSummary.count.toLocaleString()})` : "Download selected";
-    els.right.disabled = !view.canCancel && !view.canDownload;
+    else {
+      const own = hasResult() ? (result as ScanResult) : null;
+      const remaining = own ? remainingSelected(own.files, selected, statuses) : 0;
+      const b = downloadButton({ status: view.canDownload ? view.status : "ready", selected: selectionSummary.count, remaining });
+      els.right.textContent = b.text;
+      els.right.disabled = !b.enabled;
+      return;
+    }
+    els.right.disabled = false;
   }
 
   function renderPill(): void {
@@ -576,7 +589,8 @@ export function createPanel(): Panel {
   }
 
   function listMode(): "run" | "select" {
-    return inRun() && Object.keys(statuses).length > 0 ? "run" : "select";
+    // Finished or stopped: back to checkboxes (with each file's result) so more files can be picked.
+    return (view.status === "downloading" || view.status === "paused") && Object.keys(statuses).length > 0 ? "run" : "select";
   }
 
   function renderList(): void {
@@ -679,7 +693,7 @@ export function createPanel(): Panel {
     }
 
     const visible = lastRows.slice(start, end);
-    const signature = `${mode}|${start}|${lastRows.length}|${visible.map((f) => `${f.id}:${mode === "select" ? selected.has(f.id) : (statuses[f.id] ?? "pending")}`).join(",")}`;
+    const signature = `${mode}|${start}|${lastRows.length}|${visible.map((f) => `${f.id}:${mode === "select" ? selected.has(f.id) : ""}:${statuses[f.id] ?? "pending"}:${sizes[f.id] ?? ""}`).join(",")}`;
     if (signature === rowsSignature) return;
     rowsSignature = signature;
     els.spacer.replaceChildren(
@@ -687,12 +701,17 @@ export function createPanel(): Panel {
         const top = `${(start + i) * ROW_HEIGHT}px`;
         const parent = f.treePath.slice(0, -1).join("/");
         const label = h("span", { class: "name", title: f.path }, f.name);
-        const size = h("span", { class: "size num", title: f.sizeUnknown ? "Size not known until the download starts (cookie mode)" : undefined }, f.sizeUnknown ? "?" : formatBytes(f.size));
+        const learned = f.sizeUnknown ? sizes[f.id] : undefined;
+        const unknown = f.sizeUnknown && learned === undefined;
+        const size = h("span", { class: "size num", title: unknown ? "Size not known until the download starts (cookie mode)" : undefined }, unknown ? "?" : formatBytes(learned ?? f.size));
+        const st = statuses[f.id] ?? "pending";
         if (mode === "select") {
           const box = h("input", { type: "checkbox", "data-id": f.id, checked: selected.has(f.id), "aria-label": `Select ${f.name}` });
-          return h("label", { class: "item", style: `top:${top}`, title: parent ? `${parent}/${f.name}` : f.name }, box, label, size);
+          const saved = st === "done" || st === "skipped";
+          const bad = st === "failed" || st === "quota";
+          const mark = saved || bad ? h("span", { class: `st ${saved ? "done" : "failed"}`, role: "img", "aria-label": saved ? "downloaded" : "failed" }, svg(saved ? ICON.check : ICON.failed)) : null;
+          return h("label", { class: "item", style: `top:${top}`, title: parent ? `${parent}/${f.name}` : f.name }, box, label, ...(mark ? [mark] : []), size);
         }
-        const st = statuses[f.id] ?? "pending";
         const glyph = st === "done" ? ICON.check : st === "active" ? ICON.spinner : st === "failed" || st === "quota" ? ICON.failed : st === "skipped" || st === "cancelled" ? ICON.skipped : ICON.waiting;
         const cls = st === "quota" ? "failed" : st === "skipped" ? "done" : st;
         const word = st === "quota" ? "download quota hit" : st;
@@ -747,11 +766,19 @@ export function createPanel(): Panel {
           els.search.value = "";
         }
       }
-      if (ui.listOpen && queue && queue.total > 0) {
+      const running = queue?.runState === "running" || queue?.runState === "paused";
+      // After a run the button and list need each file's result even with the list closed; fetch once per change.
+      const statusKey = queue ? JSON.stringify([queue.rootName, queue.counts, queue.runState]) : "";
+      if (queue && queue.total > 0 && (ui.listOpen || (!running && statusKey !== lastStatusKey))) {
+        lastStatusKey = statusKey;
         const s = await call({ type: "get-item-statuses" });
-        if (s?.ok && "statuses" in s && s.statuses) statuses = s.statuses;
+        if (s?.ok && "statuses" in s && s.statuses) {
+          statuses = s.statuses;
+          sizes = s.sizes ?? {};
+        }
       } else if (!queue || queue.total === 0) {
         statuses = {};
+        sizes = {};
       }
       renderAll();
     } finally {

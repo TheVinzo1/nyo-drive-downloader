@@ -113,6 +113,8 @@ export interface QueueItem {
   size: number;
   /** Size not known yet (cookie mode); filled in from Chrome once the download starts. */
   sizeUnknown?: true;
+  /** The size came from Chrome during a download, not from the scan: a failed attempt must not keep it. */
+  sizeFromDownload?: true;
   mimeType: string;
   kind: FileKind;
   mode: FetchMode;

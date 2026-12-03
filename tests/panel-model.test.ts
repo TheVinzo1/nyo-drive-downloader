@@ -13,8 +13,7 @@ import {
   summarizeSelection,
   visibleRange,
   visibleTabs,
-  type PanelInput,
-} from "../src/content/panel-model";
+  type PanelInput, downloadButton, remainingSelected } from "../src/content/panel-model";
 import type { QueueSnapshot, ScanFile } from "../src/lib/types";
 
 const file = (id: string, name: string, kind: ScanFile["kind"], size = 100): ScanFile => ({
@@ -332,5 +331,31 @@ describe("cookie mode in the floating panel", () => {
     expect(v.fallback).toMatchObject({ kind: "truncated", diagnose: false });
     expect(v.fallback!.text).toMatch(/exactly 100 items in "Big"/);
     expect(v.unknownSizes).toBe(2);
+  });
+});
+
+describe("download button after a run", () => {
+  const f = (id: string) => ({ id }) as unknown as import("../src/lib/types").ScanFile;
+  const files = [f("a"), f("b"), f("c")];
+
+  it("counts only selected files that are not saved yet", () => {
+    expect(remainingSelected(files, new Set(["a", "b", "c"]), { a: "done", b: "skipped", c: "failed" })).toBe(1);
+    expect(remainingSelected(files, new Set(["a"]), { a: "done" })).toBe(0);
+    expect(remainingSelected(files, new Set(["a", "b"]), {})).toBe(2);
+  });
+
+  it("says All downloaded (disabled) when every selected file is saved", () => {
+    expect(downloadButton({ status: "finished", selected: 9, remaining: 0 })).toEqual({ text: "All downloaded", enabled: false });
+    expect(downloadButton({ status: "stopped", selected: 9, remaining: 0 })).toEqual({ text: "All downloaded", enabled: false });
+  });
+
+  it("offers only what is still missing after a run", () => {
+    expect(downloadButton({ status: "finished", selected: 9, remaining: 5 })).toEqual({ text: "Download selected (5)", enabled: true });
+  });
+
+  it("before a run counts the whole selection", () => {
+    expect(downloadButton({ status: "scanned", selected: 1234, remaining: 1234 })).toEqual({ text: "Download selected (1,234)", enabled: true });
+    expect(downloadButton({ status: "scanned", selected: 0, remaining: 0 })).toEqual({ text: "Download selected (0)", enabled: false });
+    expect(downloadButton({ status: "ready", selected: 3, remaining: 3 })).toEqual({ text: "Download selected", enabled: false });
   });
 });
