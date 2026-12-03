@@ -218,6 +218,8 @@ export async function scanFolder(
       exportMime: r.exportMime,
     };
     if (r.mode === "media" && r.file.size === undefined) sf.sizeUnknown = true;
+    const modified = r.file.modifiedTime ? Date.parse(r.file.modifiedTime) : NaN;
+    if (Number.isFinite(modified)) sf.modifiedTime = modified;
     files.push(sf);
   }
 

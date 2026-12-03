@@ -173,7 +173,16 @@ export class DownloadQueue {
 
   enqueue(
     items: QueueItem[],
-    meta: { rootId: string; rootName: string; parallel: number; source?: QueueState["source"]; authUser?: string },
+    meta: {
+      rootId: string;
+      rootName: string;
+      parallel: number;
+      source?: QueueState["source"];
+      authUser?: string;
+      batchId?: string;
+      rootResourceKey?: string;
+      retryOf?: string;
+    },
   ): void {
     this.state = {
       runState: "idle",
@@ -184,8 +193,17 @@ export class DownloadQueue {
     };
     if (meta.source) this.state.source = meta.source;
     if (meta.authUser) this.state.authUser = meta.authUser;
+    if (meta.batchId) this.state.batchId = meta.batchId;
+    if (meta.rootResourceKey) this.state.rootResourceKey = meta.rootResourceKey;
+    if (meta.retryOf) this.state.retryOf = meta.retryOf;
     this.forceRefresh.clear();
     this.rebuildIndexes();
+    void this.persist(true);
+  }
+
+  /** Stop tracking this batch in the history (after the user cleared it); the files stay listed. */
+  forgetBatch(): void {
+    delete this.state.batchId;
     void this.persist(true);
   }
 
@@ -210,10 +228,20 @@ export class DownloadQueue {
     await this.persist(true);
   }
 
+  /** Chrome restarted while this batch was running: park it paused so the user decides when to Resume. */
+  async markInterrupted(reason: string): Promise<void> {
+    if (this.state.runState !== "running") return;
+    this.state.runState = "paused";
+    this.state.interrupted = true;
+    this.state.pauseReason = reason;
+    await this.persist(true);
+  }
+
   async resume(): Promise<void> {
     if (this.state.runState !== "paused") return;
     this.state.runState = "running";
     delete this.state.pauseReason;
+    delete this.state.interrupted;
     for (const it of this.activeItems()) {
       try {
         await this.deps.downloads.resume(it.downloadId!);
@@ -237,6 +265,7 @@ export class DownloadQueue {
     this.retryIdx = [];
     this.activeCount = 0;
     this.state.runState = "idle";
+    delete this.state.interrupted;
     this.state.finishedAt = this.deps.now();
     await this.persist(true);
   }
@@ -487,7 +516,7 @@ export class DownloadQueue {
    * After the service worker restarts, line the queue up with what Chrome actually has:
    * finished downloads become done, live ones keep going, vanished ones are restarted.
    */
-  async reconcile(downloads: ChromeDownloadInfo[]): Promise<void> {
+  async reconcile(downloads: ChromeDownloadInfo[], opts: { keepInterrupted?: boolean } = {}): Promise<void> {
     const byId = new Map(downloads.map((d) => [d.id, d]));
     const matchUrl = (item: QueueItem) => downloads.find((d) => urlMentionsFile(d.url, item.id));
     for (const item of this.activeItems(true)) {
@@ -500,7 +529,8 @@ export class DownloadQueue {
       item.downloadId = d.id;
       this.byDownloadId.set(d.id, idx);
       if (d.state === "complete") await this.finishComplete(item, idx, d.id);
-      else if (d.state === "interrupted") await this.handleInterrupted(item, idx, d.error ?? "");
+      else if (d.state === "interrupted" && !opts.keepInterrupted) await this.handleInterrupted(item, idx, d.error ?? "");
+      else if (d.state === "interrupted") item.bytesReceived = d.bytesReceived;
       else item.bytesReceived = d.bytesReceived;
     }
     await this.tick();
@@ -639,6 +669,8 @@ export class DownloadQueue {
     return {
       ...(repeatedFailure ? { repeatedFailure } : {}),
       source: this.state.source ?? "api",
+      ...(this.state.batchId ? { batchId: this.state.batchId } : {}),
+      ...(this.state.interrupted ? { interrupted: true } : {}),
       percent,
       unknownSizes,
       runState: this.state.runState,

@@ -3,9 +3,9 @@ import type { DriveFile, FolderRef } from "./types";
 
 
 export const LIST_FIELDS =
-  "nextPageToken,files(id,name,mimeType,size,md5Checksum,resourceKey,shortcutDetails,capabilities/canDownload)";
+  "nextPageToken,files(id,name,mimeType,size,md5Checksum,modifiedTime,resourceKey,shortcutDetails,capabilities/canDownload)";
 export const FILE_FIELDS =
-  "id,name,mimeType,size,md5Checksum,resourceKey,shortcutDetails,capabilities/canDownload";
+  "id,name,mimeType,size,md5Checksum,modifiedTime,resourceKey,shortcutDetails,capabilities/canDownload";
 
 export class DriveApiError extends Error {
   constructor(

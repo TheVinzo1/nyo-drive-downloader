@@ -10,6 +10,8 @@ export interface DriveFile {
   mimeType: string;
   size?: string;
   md5Checksum?: string;
+  /** RFC 3339 time from the Drive API (API mode only). */
+  modifiedTime?: string;
   resourceKey?: string;
   shortcutDetails?: {
     targetId: string;
@@ -43,6 +45,8 @@ export interface ScanFile {
   mimeType: string;
   kind: FileKind;
   md5?: string;
+  /** Last modified, ms since epoch. Only API mode knows it; cookie mode leaves it out. */
+  modifiedTime?: number;
   resourceKey?: string;
   mode: FetchMode;
   /** Export target for Google Docs files. */
@@ -89,6 +93,8 @@ export interface Settings {
   skipDownloaded: boolean;
   /** Empty means "use the Drive folder's own name". */
   topFolderName: string;
+  /** Desktop notification when a download finishes or stalls. */
+  notify: boolean;
 }
 
 export type ItemStatus =
@@ -135,6 +141,13 @@ export interface QueueState {
   /** How this batch downloads; missing means API mode (queues saved before cookie mode). */
   source?: ConnectionMode;
   authUser?: string;
+  /** Identifies this batch in the download history. Missing on queues saved before the history existed. */
+  batchId?: string;
+  rootResourceKey?: string;
+  /** The history batch whose failed files this batch downloads again. */
+  retryOf?: string;
+  /** Chrome (or the extension) restarted mid-batch: paused, and Resume picks it up where it stopped. */
+  interrupted?: true;
   items: QueueItem[];
   startedAt?: number;
   finishedAt?: number;
@@ -145,6 +158,9 @@ export interface QueueState {
 export interface QueueSnapshot {
   runState: QueueRunState;
   source: ConnectionMode;
+  batchId?: string;
+  /** Paused because Chrome restarted, not by the user. */
+  interrupted?: boolean;
   pauseReason?: string;
   rootName: string;
   counts: Record<ItemStatus, number>;
