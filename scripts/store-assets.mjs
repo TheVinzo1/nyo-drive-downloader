@@ -52,7 +52,7 @@ const caption = (title, lines) => `
   <text x="80" y="340" font-family="Inter" font-weight="700" font-size="56" fill="#e9ecef">${esc(title[0])}</text>
   <text x="80" y="408" font-family="Inter" font-weight="700" font-size="56" fill="#e9ecef">${esc(title[1] ?? "")}</text>
   ${lines.map((l, i) => `<text x="80" y="${470 + i * 38}" font-family="Inter" font-weight="400" font-size="26" fill="#9aa3ad">${esc(l)}</text>`).join("\n  ")}
-  <text x="80" y="730" font-family="Inter" font-weight="600" font-size="24" fill="#c5f246">NyoDriveDown</text>
+  <text x="80" y="730" font-family="Inter" font-weight="600" font-size="24" fill="#c5f246">Nyo Drive Assistant</text>
 </svg>`;
 
 const shots = [
@@ -85,7 +85,7 @@ const promo = `
     <path d="M64 24v50" fill="none" stroke="#c5f246" stroke-width="11" stroke-linecap="round"/>
     <path d="M43 55l21 22 21-22" fill="none" stroke="#c5f246" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <text x="36" y="186" font-family="Inter" font-weight="700" font-size="40" fill="#e9ecef">NyoDriveDown</text>
+  <text x="36" y="186" font-family="Inter" font-weight="700" font-size="32" fill="#e9ecef">Nyo Drive Assistant</text>
   <text x="36" y="222" font-family="Inter" font-weight="400" font-size="19" fill="#9aa3ad">Download Drive folders file by file.</text>
   <text x="36" y="248" font-family="Inter" font-weight="600" font-size="19" fill="#c5f246">No zips. Folder structure kept.</text>
 </svg>`;

@@ -1,4 +1,4 @@
-# Selling NyoDriveDown with Polar license keys
+# Selling Nyo Drive Assistant with Polar license keys
 
 For the owner. Plain steps, exact clicks, and an honest note on what this does and does not protect.
 
@@ -13,9 +13,11 @@ For the owner. Plain steps, exact clicks, and an honest note on what this does a
 > so builds are **gated for real** and `npm run package` no longer stops on placeholders. Background: Polar's account
 > review had earlier rejected the product with "Use case not supported: this is still a third-party content
 > downloader for Google Drive, which is not allowed." Nothing in this repo has been confirmed against Polar's final
-> decision, so treat section 6 (test with a real key) as the gate before you tell anyone to buy. The product name and
-> description in this repo are unchanged; a rename to "Nyo Drive Assistant" is planned as a separate change after the
-> open PRs merge. If Polar stays closed to this product, the provider-specific parts are small: `src/lib/license.ts`
+> decision, so treat section 6 (test with a real key) as the gate before you tell anyone to buy. The user-facing
+> name in this repo is **Nyo Drive Assistant**. If the Polar catalog product or its license benefit is still
+> titled NyoDriveDown, rename those labels in the Polar dashboard to Nyo Drive Assistant. The organization ID,
+> benefit ID and checkout link in `src/lib/license-config.ts` stay as they are. If Polar stays closed to this
+> product, the provider-specific parts are small: `src/lib/license.ts`
 > (the three HTTP calls and response parsing), `src/lib/license-config.ts`, the host permission in `manifest.json`,
 > the ID checks in `scripts/license-flag.mjs` and `scripts/build.mjs`, and the wording in
 > `src/sidepanel/license-ui.ts`. The gate, the 7-day re-check and grace, the runtime, the build flag and the tests of
@@ -92,7 +94,7 @@ a real Polar account from here, so treat the labels as a guide and tell me if on
    `POLAR_ORGANIZATION_ID`. (Terminal alternative: `polar organizations list`.)
 4. **Create the license benefit first.** Open **Catalog, then Benefits**, press **Create Benefit**, choose
    **License Keys** as the type, and set:
-   * **Description**: "NyoDriveDown license".
+   * **Description**: "Nyo Drive Assistant license".
    * **Key prefix** (optional): for example `NYO`.
    * **Expires**: leave **off** for a lifetime license.
    * **Limit Activations**: turn **on** and enter **3** (desktop, laptop, one spare). This is the device limit.
@@ -101,7 +103,7 @@ a real Polar account from here, so treat the labels as a guide and tell me if on
    * **Limit Usage**: leave **off**. The extension never consumes usage.
    Press **Create**.
 5. **Create the product at the launch price.** Open **Catalog, then Products**, press **New Product**. Name:
-   "NyoDriveDown". Add the description and image. Pricing: **One-time purchase**, fixed price **$5**. Under
+   "Nyo Drive Assistant". Add the description and image. Pricing: **One-time purchase**, fixed price **$5**. Under
    **Benefits**, attach the license benefit from step 4. Press **Create**.
 6. **Copy the benefit ID** (open the benefit under Catalog, then Benefits; it is in the page address and the details
    panel; `polar benefits list` also shows it) into `POLAR_BENEFIT_ID`.
@@ -124,7 +126,7 @@ A free key is an ordinary key from a $0 order, so it verifies exactly like a pai
 1. Polar: **Catalog, then Discounts**, press **New Discount**.
 2. **Name** it (for example "Agency free"), set a **Code** (3-256 letters and digits, such as `AGENCYNYO`), choose
    **Percentage discount** and enter **100**.
-3. Restrict it to the NyoDriveDown product (**Products**), and set **Maximum redemptions per customer** to **1**.
+3. Restrict it to the Nyo Drive Assistant product (**Products**), and set **Maximum redemptions per customer** to **1**.
    Optional: **Maximum number of redemptions** (for example 20) and **Ends at**.
 4. Send the member your checkout link and the code (or add `?discount_code=AGENCYNYO` to the link). They enter their
    email, pay $0, and get the key like any customer. You see them under **Sales, then Orders**.

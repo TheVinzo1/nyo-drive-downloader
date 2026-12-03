@@ -37,11 +37,11 @@ button, input { font: inherit; color: inherit; }
 }
 
 /* panel */
-.panel { width: 344px; }
+.panel { width: 360px; }
 .head { display: flex; align-items: center; gap: 8px; padding: 12px 8px 12px 16px; cursor: grab; user-select: none; touch-action: none; }
 .head.dragging { cursor: grabbing; }
 .head .mark { width: 20px; height: 20px; flex: none; }
-.head h2 { margin: 0; flex: 1; font-size: 14px; font-weight: 600; letter-spacing: 0.01em; }
+.head h2 { margin: 0; flex: 1; min-width: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .icon-btn {
   display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px;
   background: none; color: var(--muted); cursor: pointer;

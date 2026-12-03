@@ -46,7 +46,7 @@ export async function deactivateLicense(): Promise<Response> {
   const { hadActivation, released } = await license.deactivate();
   const notice =
     hadActivation && !released
-      ? "This key is removed from NyoDriveDown on this computer, but Polar could not be reached, so this computer still counts toward the key's device limit. Free it in your Polar customer portal, or ask the seller."
+      ? "This key is removed from Nyo Drive Assistant on this computer, but Polar could not be reached, so this computer still counts toward the key's device limit. Free it in your Polar customer portal, or ask the seller."
       : undefined;
   return { ok: true, license: await licenseInfo(), ...(notice ? { notice } : {}) };
 }

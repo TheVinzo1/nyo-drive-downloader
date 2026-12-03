@@ -142,7 +142,7 @@ describe("runDiagnostics", () => {
   it("writes a plain-text report without file names", async () => {
     const r = await runDiagnostics(deps(), { link: LINK });
     const text = formatReport(r, { version: "0.2.0", userAgent: "UA" });
-    expect(text).toMatch(/NyoDriveDown 0\.2\.0 diagnostics/);
+    expect(text).toMatch(/Nyo Drive Assistant 0\.2\.0 diagnostics/);
     expect(text).toMatch(/PASS {2}Signed in to Drive/);
     expect(text).not.toContain("a.mp4");
     expect(text).not.toContain("Trip");

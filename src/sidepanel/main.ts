@@ -104,7 +104,7 @@ linkInput.addEventListener("keydown", (e) => {
 function renderHeader(): void {
   header.replaceChildren(
     new DOMParser().parseFromString(MARK, "image/svg+xml").documentElement,
-    h("h1", null, "NyoDriveDown"),
+    h("h1", null, "Nyo Drive Assistant"),
     h("button", { class: "link-btn", "aria-pressed": String(m.view === "history"), onclick: () => void goTo(m.view === "history" ? "main" : "history") }, "History"),
     h("button", { class: "link-btn", "aria-pressed": String(m.view === "settings"), onclick: () => void goTo(m.view === "settings" ? "main" : "settings") }, "Settings"),
   );
@@ -208,7 +208,7 @@ async function exportReport(): Promise<void> {
   }
   const name = (m.queue?.rootName || "folder").replace(/[^\w.-]+/g, "_");
   const url = URL.createObjectURL(new Blob(["\ufeff", r.csv], { type: "text/csv" }));
-  const a = h("a", { href: url, download: `NyoDriveDown-report-${name}.csv` });
+  const a = h("a", { href: url, download: `Nyo Drive Assistant-report-${name}.csv` });
   document.body.append(a);
   a.click();
   a.remove();

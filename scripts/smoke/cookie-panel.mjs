@@ -79,7 +79,7 @@ check(/contains the names of the files and folders/.test(await page.locator(".sa
 await click(page.locator('.save-page button:has-text("Save listing page")'));
 await page.waitForSelector('.save-page [role="status"]', { timeout: 15000 });
 const savedNote = await page.locator('.save-page [role="status"]').innerText();
-check(/^Saved nyodrivedown-listing-page-.*\.html/.test(savedNote), "Save listing page saves a file", savedNote);
+check(/^Saved nyo-drive-assistant-listing-page-.*\.html/.test(savedNote), "Save listing page saves a file", savedNote);
 await page.locator(".save-page").first().scrollIntoViewIfNeeded();
 await page.screenshot({ path: `${shots}/2b-save-listing-page.png` });
 // Under Playwright the file lands in a temp folder with a random name, so find it by its blob: address.

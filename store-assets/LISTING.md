@@ -8,7 +8,7 @@ Everything in the code blocks is meant to be pasted into the Developer Dashboard
 ## 1. Title (max 75 characters)
 
 ```
-NyoDriveDown - Google Drive folder downloader (no zip)
+Nyo Drive Assistant - Google Drive folder downloader (no zip)
 ```
 
 ## 2. Short description / summary (max 132 characters)
@@ -20,15 +20,15 @@ Download a whole Google Drive folder file by file. No zips, folder structure kep
 ## 3. Detailed description
 
 ```
-NyoDriveDown downloads a whole Google Drive folder file by file, without zip files, and keeps your folder structure.
+Nyo Drive Assistant downloads a whole Google Drive folder file by file, without zip files, and keeps your folder structure.
 
 Built for big folders (hundreds of GB or more) where Drive's own "download as zip" fails or takes forever.
 
 NO SETUP: it uses the Google account you are already signed in to in Chrome. No extra sign-in, no Google Cloud project.
 
 HOW IT WORKS
-1. Open a Drive folder: a small NyoDriveDown panel appears at the bottom right. Press "Scan folder" (or paste a folder link into the side panel).
-2. NyoDriveDown scans the folder and all its subfolders and shows the files with checkboxes and type tabs.
+1. Open a Drive folder: a small Nyo Drive Assistant panel appears at the bottom right. Press "Scan folder" (or paste a folder link into the side panel).
+2. Nyo Drive Assistant scans the folder and all its subfolders and shows the files with checkboxes and type tabs.
 3. Untick what you do not need, check that your disk has enough space, press "Download selected".
 4. Chrome saves every file into your normal download folder, in sub-folders that match your Drive folders.
 
@@ -47,19 +47,19 @@ FEATURES
 - No server, no analytics, no tracking: everything runs inside your browser
 
 PRIVACY
-NyoDriveDown talks only to Google (Drive). It never reads or stores your Google cookies or password: Chrome attaches your existing Google session to the requests, exactly as for a Drive tab. Nothing is sent to the developer or to anyone else. Settings and the queue are kept on your computer only. It only reads: it cannot change or delete anything in your Drive.
+Nyo Drive Assistant talks only to Google (Drive). It never reads or stores your Google cookies or password: Chrome attaches your existing Google session to the requests, exactly as for a Drive tab. Nothing is sent to the developer or to anyone else. Settings and the queue are kept on your computer only. It only reads: it cannot change or delete anything in your Drive.
 
 NOTES
 - Needs to be signed in to Google Drive in Chrome with an account that can see the folder.
 - File sizes appear as each file starts downloading (Drive's folder page does not show them).
 - Google limits very heavy downloads per file and per day. If a file is blocked, wait and press "Retry failed".
-- NyoDriveDown is an independent tool and is not affiliated with Google. "Google Drive" is a trademark of Google LLC.
+- Nyo Drive Assistant is an independent tool and is not affiliated with Google. "Google Drive" is a trademark of Google LLC.
 ```
 
 ## 4. Single purpose (Privacy practices tab)
 
 ```
-NyoDriveDown has one purpose: it downloads the files of a Google Drive folder (including subfolders) to the user's computer one file at a time, keeping the folder structure. Its two connection modes (the browser's existing Google Drive session by default, or the Google Drive API as an optional backup) serve only this purpose.
+Nyo Drive Assistant has one purpose: it downloads the files of a Google Drive folder (including subfolders) to the user's computer one file at a time, keeping the folder structure. Its two connection modes (the browser's existing Google Drive session by default, or the Google Drive API as an optional backup) serve only this purpose.
 ```
 
 ## 5. Permission justifications (Privacy practices tab)
@@ -94,7 +94,7 @@ The user interface (folder link box, file tree, progress, settings) is shown in 
 
 **contextMenus**
 ```
-Adds a right-click item, "Download folder with NyoDriveDown (no zip)", on Google Drive folder links and folder pages, which opens the side panel with that folder.
+Adds a right-click item, "Download folder with Nyo Drive Assistant (no zip)", on Google Drive folder links and folder pages, which opens the side panel with that folder.
 ```
 
 **alarms**
@@ -109,7 +109,7 @@ Shows one desktop notification when a folder download finishes (or stops because
 
 **Host permission: https://drive.google.com/\***
 ```
-Default mode: reads the list of files in the folder the user chose from Drive's folder page (drive.google.com/embeddedfolderview) using the user's existing Drive session, and checks that the user is signed in. Also shows the NyoDriveDown panel on Google Drive folder pages (content script, which only reads the page address) and recognises Drive folder links for the right-click menu. It does not change any Drive content.
+Default mode: reads the list of files in the folder the user chose from Drive's folder page (drive.google.com/embeddedfolderview) using the user's existing Drive session, and checks that the user is signed in. Also shows the Nyo Drive Assistant panel on Google Drive folder pages (content script, which only reads the page address) and recognises Drive folder links for the right-click menu. It does not change any Drive content.
 ```
 
 **Host permission: https://drive.usercontent.google.com/\***
@@ -150,7 +150,7 @@ No, I am not using remote code. All JavaScript is packaged inside the extension.
 No account or setup is needed beyond being signed in to Google in Chrome. To test:
 1. Sign in to https://drive.google.com with any Google account.
 2. Open a Drive folder that has a few files (any folder you own, or a public folder shared as "Anyone with the link").
-3. The NyoDriveDown panel appears at the bottom right of the Drive page. Press "Scan folder", then "Download selected". The files are saved one by one into the Chrome download folder, in a sub-folder named after the Drive folder.
+3. The Nyo Drive Assistant panel appears at the bottom right of the Drive page. Press "Scan folder", then "Download selected". The files are saved one by one into the Chrome download folder, in a sub-folder named after the Drive folder.
 4. The toolbar icon opens the side panel with the same scan, a Settings page, and Settings > Diagnostics, which checks each step and reports which one fails.
 The optional "API mode" (Settings > Connection) needs the developer's own Google Cloud OAuth client and is not needed for testing. No data is collected, there is no server and no remote code.
 ```

@@ -1,10 +1,10 @@
-# NyoDriveDown - plan
+# Nyo Drive Assistant - plan
 
 Chrome (Manifest V3) extension that scans a Google Drive folder, including every
 subfolder, and downloads each file on its own, as-is, with the folder structure
 kept. No zips, no server. Built for folders of 1-2 TB and up.
 
-Product name: **NyoDriveDown**.
+Product name: **Nyo Drive Assistant**.
 
 ## Two connection modes (v0.2)
 

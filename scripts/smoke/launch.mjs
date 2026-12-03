@@ -7,7 +7,7 @@
 // `hostRules` maps real Google host names to the local fake (scripts/smoke/fake-google.mjs) so the
 // production build can be tested with real URLs; `cookies` are put into the profile as if the user had
 // signed in to Google; `prefs` are merged into the profile Preferences (e.g. blocking third-party
-// cookies). `userDataDir` reuses a profile from an earlier launch (a browser restart). `mode` sets NyoDriveDown's connection mode; the dist-e2e stages default to "api".
+// cookies). `userDataDir` reuses a profile from an earlier launch (a browser restart). `mode` sets Nyo Drive Assistant's connection mode; the dist-e2e stages default to "api".
 import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -26,7 +26,7 @@ const findWorker = async (context) => {
     if (w) return w;
     await sleep(250);
   }
-  throw new Error("NyoDriveDown service worker did not start");
+  throw new Error("Nyo Drive Assistant service worker did not start");
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
