@@ -272,7 +272,7 @@ describe("scanFolder in cookie mode (embeddedfolderview pages)", () => {
       ["Trip/Day 1/b.jpg", "image", 0, true],
     ]);
     expect(r.files[1]!.resourceKey).toBe("0-b");
-    expect(urls.some((u) => u.includes("id=subFolder01") && u.includes("resourcekey=0-sub") && u.includes("authuser=1"))).toBe(true);
+    expect(urls.some((u) => u.includes("id=subFolder01") && u.includes("resourcekey=0-sub") && u.includes("/u/1/embeddedfolderview"))).toBe(true);
   });
 
   it("exports Google Docs when asked, and they are not 'unknown size' media", async () => {

@@ -176,6 +176,8 @@ export function startFakeGoogle({ port = 8443, privateRoot = true } = {}) {
         const f = TREE[id];
         if (!f) return html(404, "<html><head><title>Not Found</title></head><body>404</body></html>");
         if (privateRoot && !signedIn) return toSignIn();
+        // Like real Drive (Dec 2026): with honorAuthuserParam off, authuser= gets a "Redirecting..." page, no list.
+        if (!efv[1] && !honorAuthuserParam && url.searchParams.has("authuser")) return html(200, "<html><head><title>Redirecting...</title></head><body></body></html>");
         const account = efv[1] ?? (honorAuthuserParam ? url.searchParams.get("authuser") : null) ?? "0";
         if (f.account && f.account !== account) return html(200, needAccessListing);
         if (f.resourceKey && url.searchParams.get("resourcekey") !== f.resourceKey) return html(404, "<html><head><title>Not Found</title></head><body>404</body></html>");

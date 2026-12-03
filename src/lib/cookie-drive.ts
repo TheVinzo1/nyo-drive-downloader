@@ -146,14 +146,15 @@ export function folderViewUrl(ref: FolderRef, authUser?: string): string {
 }
 
 /**
- * Addresses to try for one folder page. For a numbered account the `/u/N/` path prefix is a second form:
- * Drive's other legacy pages accept it (drive.google.com/u/0/uc?id=...), and it is unconfirmed whether
- * embeddedfolderview honours `authuser`, so it is tried when the first form has no file list.
+ * Addresses to try for one folder page, best first. For a numbered account the `/u/N/` path prefix comes
+ * first: checked against the real Drive (Dec 2026), `/u/3/embeddedfolderview?id=…` returns the file list,
+ * while `embeddedfolderview?id=…&authuser=3` returns a 200 "Redirecting..." page with no list. The
+ * `authuser=` form stays as the second try, and is the only form for an e-mail address.
  */
 export function listingPageUrls(ref: FolderRef, authUser?: string): string[] {
-  const urls = [folderViewUrl(ref, authUser)];
-  if (authUser && /^\d+$/.test(authUser)) urls.push(`${DRIVE_ORIGIN}/u/${authUser}/embeddedfolderview?${new URL(folderViewUrl(ref)).searchParams}`);
-  return urls;
+  const withParam = folderViewUrl(ref, authUser);
+  if (!authUser || !/^\d+$/.test(authUser)) return [withParam];
+  return [`${DRIVE_ORIGIN}/u/${authUser}/embeddedfolderview?${new URL(folderViewUrl(ref)).searchParams}`, withParam];
 }
 
 /** Fetch one folder page as it came, for parsing or for "Save listing page". */
@@ -215,6 +216,14 @@ export async function fetchWithSession(
   }
 }
 
+/** HTTP errors become DriveApiError (as the scanner expects), a 2xx page is parsed. */
+function parseListingResponse(page: ListingPage): FolderView {
+  if (page.status === 404) throw new DriveApiError(404, "notFound", "Folder not found, or the signed-in Google account cannot open it");
+  if (page.status === 403) throw new DriveApiError(403, "forbidden", "The signed-in Google account cannot open this folder");
+  if (page.status < 200 || page.status >= 300) throw new DriveApiError(page.status, "", `Drive answered HTTP ${page.status}`);
+  return parseEmbeddedFolderView(page.html);
+}
+
 export class CookieDriveReader implements DriveReader {
   private cache = new Map<string, FolderView>();
   /** Folders whose listing had a cap-like number of entries (see isCapLikeCount). */
@@ -230,29 +239,34 @@ export class CookieDriveReader implements DriveReader {
     }
     const [first, ...others] = listingPageUrls(ref, this.deps.authUser);
     const page = await fetchListingPage(this.deps, first!);
-    if (page.status === 404) {
-      throw new DriveApiError(404, "notFound", "Folder not found, or the signed-in Google account cannot open it");
-    }
-    if (page.status === 403) throw new DriveApiError(403, "forbidden", "The signed-in Google account cannot open this folder");
-    if (page.status < 200 || page.status >= 300) throw new DriveApiError(page.status, "", `Drive answered HTTP ${page.status}`);
+    let firstError: Error;
     try {
-      return parseEmbeddedFolderView(page.html);
+      return parseListingResponse(page);
     } catch (e) {
-      if (!(e instanceof DrivePageError && e.noList)) throw e;
-      const notes = [describeListingPage(page)];
-      for (const url of others) {
-        const alt = await fetchListingPage(this.deps, url).catch((err: unknown) => err as Error);
-        if (!(alt instanceof Error) && alt.status >= 200 && alt.status < 300) {
-          try {
-            return parseEmbeddedFolderView(alt.html);
-          } catch {
-            /* reported below */
-          }
-        }
-        notes.push(`also tried /u/${this.deps.authUser}/: ${alt instanceof Error ? alt.message : describeListingPage(alt)}`);
+      if (!(e instanceof DrivePageError || e instanceof DriveApiError)) throw e;
+      if (!others.length) {
+        if (e instanceof DrivePageError && e.noList) throw new DrivePageError(`${e.detail}; ${describeListingPage(page)}`, true);
+        throw e;
       }
-      throw new DrivePageError(`${e.detail}; ${notes.join("; ")}`, true);
+      firstError = e;
     }
+    // A numbered account's /u/N/ address did not give a list: try the authuser= form before giving up.
+    const notes = [describeListingPage(page)];
+    for (const url of others) {
+      const alt = await fetchListingPage(this.deps, url).catch((err: unknown) => err as Error);
+      if (alt instanceof Error) {
+        if (alt instanceof CookieSignInError) throw alt;
+      } else {
+        try {
+          return parseListingResponse(alt);
+        } catch {
+          /* reported below */
+        }
+      }
+      notes.push(`also tried authuser=${this.deps.authUser}: ${alt instanceof Error ? alt.message : describeListingPage(alt)}`);
+    }
+    if (firstError instanceof DrivePageError) throw new DrivePageError(`${firstError.detail}; ${notes.join("; ")}`, firstError.noList);
+    throw firstError;
   }
 
   async getFile(ref: FolderRef): Promise<DriveFile> {

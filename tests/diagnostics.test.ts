@@ -21,7 +21,7 @@ function deps(over: Partial<DiagnosticsDeps> & { routes?: (url: URL) => Response
     over.routes ??
     ((url: URL) => {
       if (url.pathname.startsWith("/drive/")) return res("<html>drive</html>", { url: url.toString() });
-      if (url.pathname === "/embeddedfolderview") return res(listing("Trip", fileRow("fileA000001", "a.mp4") + docRow("docB0000001")), { url: url.toString() });
+      if (/^(\/u\/\d+)?\/embeddedfolderview$/.test(url.pathname)) return res(listing("Trip", fileRow("fileA000001", "a.mp4") + docRow("docB0000001")), { url: url.toString() });
       if (url.hostname === "drive.usercontent.google.com")
         return res("x", { status: 206, url: url.toString(), headers: { "content-type": "video/mp4", "content-range": "bytes 0-0/5000" } });
       if (url.hostname === "docs.google.com") return res("x", { url: url.toString(), headers: { "content-type": "application/pdf" } });
@@ -75,7 +75,7 @@ describe("runDiagnostics", () => {
       deps({
         routes: (url) => {
           if (url.pathname.startsWith("/drive/")) return res("<html>drive</html>", { url: url.toString() });
-          if (url.pathname === "/embeddedfolderview") return res(listing("Trip", fileRow("fileA000001", "big.mp4")), { url: url.toString() });
+          if (/^(\/u\/\d+)?\/embeddedfolderview$/.test(url.pathname)) return res(listing("Trip", fileRow("fileA000001", "big.mp4")), { url: url.toString() });
           if (url.hostname === "drive.usercontent.google.com" && url.searchParams.get("uuid"))
             return res("x", { status: 206, url: url.toString(), headers: { "content-type": "video/mp4", "content-range": "bytes 0-0/7000000000" } });
           if (url.hostname === "drive.usercontent.google.com") return res(warning, { url: url.toString() });
@@ -99,14 +99,14 @@ describe("runDiagnostics", () => {
     const r = await runDiagnostics(
       deps({
         routes: (url) =>
-          url.pathname === "/embeddedfolderview" ? res("<html><head><title>x</title></head><body>new</body></html>", { url: url.toString() }) : res("ok", { url: url.toString() }),
+          /^(\/u\/\d+)?\/embeddedfolderview$/.test(url.pathname) ? res("<html><head><title>x</title></head><body>new</body></html>", { url: url.toString() }) : res("ok", { url: url.toString() }),
       }),
       { link: LINK },
     );
     expect(r.failedStep).toBe("list");
     expect(r.steps[3]!.detail).toMatch(/without a file list/);
-    // LINK uses /u/1/, so the second address form was tried as well.
-    expect(r.steps[3]!.detail).toMatch(/also tried \/u\/1\//);
+    // LINK uses /u/1/, so the authuser= form was tried after the /u/1/ address.
+    expect(r.steps[3]!.detail).toMatch(/also tried authuser=1/);
     expect(r.advice).toMatch(/same account/);
     expect(r.advice).toMatch(/Save listing page/);
   });
@@ -115,7 +115,7 @@ describe("runDiagnostics", () => {
     const r = await runDiagnostics(
       deps({
         routes: (url) => {
-          if (url.pathname === "/embeddedfolderview") return res(listing("Trip", fileRow("fileA000001", "a.mp4")), { url: url.toString() });
+          if (/^(\/u\/\d+)?\/embeddedfolderview$/.test(url.pathname)) return res(listing("Trip", fileRow("fileA000001", "a.mp4")), { url: url.toString() });
           if (url.hostname === "drive.usercontent.google.com") return res("<title>Google Drive - Quota exceeded</title>Too many users have viewed or downloaded this file recently", { url: url.toString() });
           return res("ok", { url: url.toString() });
         },
