@@ -111,6 +111,49 @@ When a cookie-mode scan fails, or downloads pause because Google asked to sign i
 | A file says "Drive quota hit, retry later" | Google limits very heavy downloads per file and per day. Wait (often up to 24 hours), then press **Retry failed**. |
 | Chrome asks where to save every file | Step 3, point 3. |
 | A file fails with "Drive sent a web page instead of the file" | Run diagnostics with the box "Also try one real download" ticked and send the report. NyoDriveDown already deleted the web page it got instead of the file. |
+| Downloads pause with "Cancelled in Chrome (possible FDM / download manager interception)" | Free Download Manager (FDM) or another download manager extension intercepted Chrome's download. See [Using NyoDriveDown with FDM 6](#using-nyodrivedown-with-free-download-manager-fdm-6) below. |
+
+---
+
+## Using NyoDriveDown with Free Download Manager (FDM 6)
+
+Because FDM 6 cannot receive per-file subfolder paths from another extension, letting FDM's browser extension
+intercept NyoDriveDown's downloads drops all subfolders into FDM's default folder and breaks API mode /
+virus-scan handling. Pick whichever workflow fits your folder:
+
+### Option A - Keep Chrome downloads automatic & faster (recommended for nested folders)
+
+1. Keep **Settings → Download engine** on **Chrome (default, keeps folders)**.
+2. To prevent FDM from grabbing NyoDriveDown's downloads and flattening your folders:
+   - Open **Free Download Manager** → **Menu (☰)** → **Preferences** (or **Settings**) → **Browser Integration**.
+   - Find **Don't catch downloads from these sites** (or the exclusion list) and add:
+     ```
+     drive.usercontent.google.com
+     googleapis.com
+     docs.google.com
+     ```
+   - Alternatively, right-click the FDM extension icon in Chrome and pause/disable monitoring while NyoDriveDown runs.
+3. Want faster downloads in Chrome for folders with many files? In NyoDriveDown **Settings**, raise **Parallel
+   downloads** from `3` to **`6`–`10`** (maximum `16`; going above `8` may trigger Drive rate-limit retries).
+
+### Option B - Export per-folder URL lists for FDM (keeps full folder structure)
+
+Use this when you have a few large files in a small number of folders and want FDM's multi-connection speed
+without losing subfolders:
+
+1. In NyoDriveDown **Settings**, set **Download engine** to **FDM (per-folder link export)**.
+2. Make sure **Connection** is **Cookie mode** (API mode OAuth tokens cannot be saved into plain URL lists).
+3. Scan your Drive folder as usual, then press **Start → Export for FDM**.
+4. Chrome creates the exact subfolder tree inside your Chrome Downloads folder, placing `_fdm_urls.txt` in each
+   non-empty subfolder and `_fdm_folders.txt` at the top.
+5. In NyoDriveDown's side panel under **Per-folder FDM lists**, click **Copy URLs** on the first folder.
+6. In **FDM**, click **Menu (☰) → Paste links from clipboard** (or import that folder's `_fdm_urls.txt`), set
+   FDM's **Save to** folder to the matching subfolder on disk, and start. Repeat for each subfolder.
+
+**Known FDM limits (check before relying on Option B for huge private folders):**
+- Public / "Anyone with the link" files download directly in FDM. Private files require FDM to have your Google
+  session cookies; if FDM saves an HTML login page instead of the file, use Option A (Chrome engine).
+- Files over ~100 MB may trigger Google's virus-scan warning HTML page when fetched by standalone FDM.
 
 ---
 

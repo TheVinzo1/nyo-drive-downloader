@@ -221,3 +221,39 @@ Prepare: Chrome signed in to two Google accounts; a folder that only the **secon
    **Use API mode**. The connection mode only changes when you press **Use API mode**.
 
 - [ ] pass
+
+## Test 12 - Free Download Manager (FDM 6) coexistence & per-folder export (real-FDM unknown)
+
+The developer tested the extension logic, per-folder `_fdm_urls.txt` export, and rapid `USER_CANCELED` burst
+detection in headless Chromium on Linux, without a real Windows FDM 6 installation. Please run these checks with
+real FDM 6 on Windows:
+
+Prepare: FDM 6 installed on Windows with the FDM Chrome extension enabled, and a Drive folder `T12 fdm` with
+two subfolders (`SubA` and `SubB`) and a few files (at least one public/link-shared file and one private file).
+
+1. **Test FDM interception detection (before adding exclusions):**
+   - Keep NyoDriveDown Settings on **Download engine: Chrome (default)**.
+   - Start downloading `T12 fdm` while FDM's Chrome extension is actively catching downloads.
+   - Record what happened: did FDM's extension catch NyoDriveDown's `chrome.downloads` items, or did Chrome keep
+     them? If FDM caught and cancelled them, expected: NyoDriveDown marks cancelled items `failed` without
+     retrying (no double downloads), auto-pauses after 2+ cancellations, and shows the FDM skip-list banner
+     naming `drive.usercontent.google.com`, `googleapis.com`, and `docs.google.com`.
+2. **Test FDM exclusion list + Chrome speed tuning:**
+   - Add `drive.usercontent.google.com`, `googleapis.com`, and `docs.google.com` to FDM's **Settings → Browser
+     Integration → Don't catch downloads from these sites** (or pause FDM browser monitoring).
+   - Raise NyoDriveDown **Parallel downloads** to `6` (or `8`).
+   - Clear/restart the download of `T12 fdm`. Expected: Chrome downloads every file into `DL\T12 fdm\SubA\...`
+     and `DL\T12 fdm\SubB\...`, FDM does not hijack them, and folder structure is 100% preserved.
+3. **Test FDM per-folder link export:**
+   - In NyoDriveDown **Settings**, switch **Download engine** to **FDM (per-folder link export)**.
+   - Scan `T12 fdm` and press **Start → Export for FDM**.
+   - Expected: `DL\T12 fdm\_fdm_folders.txt` and `_fdm_urls.txt` inside `DL\T12 fdm\SubA\` and `SubB\` are
+     created automatically; the side panel shows **Per-folder FDM lists** with **Copy URLs** buttons; **Export
+     report** CSV lists `exported for FDM`.
+   - Click **Copy URLs** for `SubA`, open FDM **☰ → Paste links from clipboard**, and pick `DL\T12 fdm\SubA\` as
+     the destination. Repeat for `SubB`.
+   - Record whether FDM downloads both public and private Cookie-mode files cleanly (or whether private files
+     need "Anyone with the link" / Chrome engine, and how >100 MB files behave).
+4. Switch **Download engine** back to **Chrome (default)** and **Parallel downloads** back to `3` when done.
+
+- [ ] pass (note what FDM 6.x version you tested and whether interception/private cookies worked)

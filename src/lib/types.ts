@@ -81,8 +81,26 @@ export type DocsMode = "skip" | "office" | "pdf";
 /** cookie: the Drive session already signed in to Chrome (default). api: Google Drive API with OAuth (backup). */
 export type ConnectionMode = "cookie" | "api";
 
+/** chrome: built-in chrome.downloads (default, preserves subfolders). fdm-export: per-folder URL lists for FDM. */
+export type DownloadEngine = "chrome" | "fdm-export";
+
+export interface FdmFolderGroup {
+  folder: string;
+  listPath: string;
+  fileCount: number;
+  urls: string[];
+  names: string[];
+}
+
+export interface FdmExportSummary {
+  readmePath: string;
+  folders: FdmFolderGroup[];
+  warning?: string;
+}
+
 export interface Settings {
   mode: ConnectionMode;
+  engine: DownloadEngine;
   parallel: number;
   keepStructure: boolean;
   docsMode: DocsMode;
@@ -134,17 +152,24 @@ export interface QueueState {
   parallel: number;
   /** How this batch downloads; missing means API mode (queues saved before cookie mode). */
   source?: ConnectionMode;
+  /** Download engine used by this batch; missing means Chrome. */
+  engine?: DownloadEngine;
   authUser?: string;
   items: QueueItem[];
   startedAt?: number;
   finishedAt?: number;
   /** Set when the whole queue paused itself, e.g. "Disk is full". */
   pauseReason?: string;
+  /** Count of rapid/repeated USER_CANCELED events indicating external download manager interception. */
+  fdmInterceptedCount?: number;
+  /** Summary of per-folder URL files written for FDM export mode. */
+  fdmExport?: FdmExportSummary;
 }
 
 export interface QueueSnapshot {
   runState: QueueRunState;
   source: ConnectionMode;
+  engine: DownloadEngine;
   pauseReason?: string;
   rootName: string;
   counts: Record<ItemStatus, number>;
@@ -162,4 +187,6 @@ export interface QueueSnapshot {
   failed: QueueItem[];
   /** Cookie mode only: several files failed with the same reason, so API mode is worth suggesting. */
   repeatedFailure?: RepeatedFailure;
+  fdmInterceptedCount?: number;
+  fdmExport?: FdmExportSummary;
 }

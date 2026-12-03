@@ -442,9 +442,16 @@ export function createPanel(): Panel {
       bad = true;
       parts.push(h("span", { class: "fallback", "data-fallback": fb.kind }, fb.text));
       const actions = h("span", { class: "fallback-actions" });
-      if (fb.diagnose) actions.append(h("button", { class: "link", type: "button", onclick: () => void openSidePanel(location.href) }, "Run diagnostics"));
-      actions.append(h("button", { class: "link", type: "button", onclick: () => void useApiMode() }, "Use API mode"));
+      if (fb.kind === "fdm-intercept") {
+        actions.append(h("button", { class: "link", type: "button", onclick: () => void openSidePanel() }, "Open settings"));
+      } else {
+        if (fb.diagnose) actions.append(h("button", { class: "link", type: "button", onclick: () => void openSidePanel(location.href) }, "Run diagnostics"));
+        actions.append(h("button", { class: "link", type: "button", onclick: () => void useApiMode() }, "Use API mode"));
+      }
       parts.push(actions);
+    } else if (view.status === "finished" && queue?.engine === "fdm-export" && !notice && (queue.fdmExport?.folders.length ?? 0) > 0) {
+      parts.push(document.createTextNode("Per-folder _fdm_urls.txt lists saved. "));
+      parts.push(h("button", { class: "link", type: "button", onclick: () => void openSidePanel() }, "Open FDM lists"));
     }
     els.notice.classList.toggle("hidden", parts.length === 0);
     els.notice.classList.toggle("bad", bad);

@@ -3,6 +3,7 @@ import { cookieDownloadUrl, probeCookieDownload, type DownloadCheck } from "../l
 import { isSignInUrl } from "../lib/cookie-drive";
 import { parseDriveError } from "../lib/drive-client";
 import { buildCookieDownloadRequest, buildDownloadRequest } from "../lib/download-request";
+import { buildFdmFolderExports, textToDataUrl } from "../lib/fdm";
 import { DownloadQueue, type ChromeDownloadInfo, type DownloadsPort, type QueueStorage } from "../lib/queue";
 import type { QueueItem, QueueState, ScanResult, Settings } from "../lib/types";
 import { getToken } from "./auth";
@@ -262,8 +263,35 @@ export async function startFromScan(scan: ScanResult, fileIds: string[], setting
     rootName: scan.root.name,
     parallel: settings.parallel,
     source: scan.root.source ?? "api",
+    engine: settings.engine,
     authUser: scan.root.authUser,
   });
+
+  if (settings.engine === "fdm-export") {
+    const source = scan.root.source ?? "api";
+    if (items.length - skipped > 0) {
+      const bundle = buildFdmFolderExports(items, {
+        source,
+        authUser: scan.root.authUser,
+        rootName: scan.root.name,
+      });
+      for (const file of bundle.filesToWrite) {
+        await startChromeDownload({
+          url: textToDataUrl(file.content),
+          filename: file.filename,
+          conflictAction: "uniquify",
+          saveAs: false,
+        });
+      }
+      await q.completeFdmExport(bundle.summary);
+    } else {
+      await q.completeFdmExport({ readmePath: `${scan.root.name}/_fdm_folders.txt`, folders: [] });
+    }
+    await q.flush();
+    await syncAlarm();
+    return { queued: items.length - skipped, skipped };
+  }
+
   await q.start();
   await syncAlarm();
   scheduleWake();

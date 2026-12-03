@@ -14,6 +14,18 @@ describe("connection mode setting", () => {
   });
 });
 
+describe("download engine and parallel settings", () => {
+  it("defaults to chrome engine and clamps parallel to 1..16", () => {
+    expect(DEFAULT_SETTINGS.engine).toBe("chrome");
+    expect(normalizeSettings({}).engine).toBe("chrome");
+    expect(normalizeSettings({ engine: "bad" as never }).engine).toBe("chrome");
+    expect(normalizeSettings({ engine: "fdm-export" }).engine).toBe("fdm-export");
+    expect(normalizeSettings({ parallel: 12 }).parallel).toBe(12);
+    expect(normalizeSettings({ parallel: 99 }).parallel).toBe(16);
+    expect(normalizeSettings({ parallel: 0 }).parallel).toBe(1);
+  });
+});
+
 describe("parseFolderLink: which Google account", () => {
   it("reads /u/<n>/ from the address bar link", () => {
     expect(parseFolderLink("https://drive.google.com/drive/u/1/folders/1AbCdEfGhIjKlMn")).toEqual({ id: "1AbCdEfGhIjKlMn", authUser: "1" });

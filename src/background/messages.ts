@@ -31,7 +31,7 @@ async function report(): Promise<string> {
   const rows: ReportRow[] = q.getState().items.map((i) => ({
     path: i.path,
     size: i.size,
-    status: i.status === "skipped" ? `skipped (${i.note ?? "skipped"})` : i.status,
+    status: i.status === "skipped" ? `skipped (${i.note ?? "skipped"})` : i.note === "Exported for FDM" ? "exported for FDM" : i.status,
     error: i.error,
   }));
   for (const b of scan?.blocked ?? []) rows.push({ path: b.path, size: 0, status: "blocked by owner", error: b.reason });
